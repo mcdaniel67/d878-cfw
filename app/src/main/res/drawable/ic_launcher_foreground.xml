@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#2EE6C5" android:pathData="M51.90,33.84 H51.90 A1.68,1.68 0 0 1 53.58,35.52 V50.64 A1.68,1.68 0 0 1 51.90,52.32 H51.90 A1.68,1.68 0 0 1 50.22,50.64 V35.52 A1.68,1.68 0 0 1 51.90,33.84 Z M40.98,48.96 H52.74 A5.04,5.04 0 0 1 57.78,54.00 V80.88 A5.04,5.04 0 0 1 52.74,85.92 H40.98 A5.04,5.04 0 0 1 35.94,80.88 V54.00 A5.04,5.04 0 0 1 40.98,48.96 Z"/>
+    <path android:fillColor="#0B0F14" android:pathData="M40.98,54.00 H52.74 A1.68,1.68 0 0 1 54.42,55.68 V61.56 A1.68,1.68 0 0 1 52.74,63.24 H40.98 A1.68,1.68 0 0 1 39.30,61.56 V55.68 A1.68,1.68 0 0 1 40.98,54.00 Z M41.23,68.28 H52.49 A1.09,1.09 0 0 1 53.58,69.37 V69.37 A1.09,1.09 0 0 1 52.49,70.46 H41.23 A1.09,1.09 0 0 1 40.14,69.37 V69.37 A1.09,1.09 0 0 1 41.23,68.28 Z M41.23,72.48 H52.49 A1.09,1.09 0 0 1 53.58,73.57 V73.57 A1.09,1.09 0 0 1 52.49,74.66 H41.23 A1.09,1.09 0 0 1 40.14,73.57 V73.57 A1.09,1.09 0 0 1 41.23,72.48 Z M41.23,76.68 H52.49 A1.09,1.09 0 0 1 53.58,77.77 V77.77 A1.09,1.09 0 0 1 52.49,78.86 H41.23 A1.09,1.09 0 0 1 40.14,77.77 V77.77 A1.09,1.09 0 0 1 41.23,76.68 Z"/>
+    <path android:fillColor="#2EE6C5" android:pathData="M41.57,55.68 H47.11 A1.01,1.01 0 0 1 48.12,56.69 V56.69 A1.01,1.01 0 0 1 47.11,57.70 H41.57 A1.01,1.01 0 0 1 40.56,56.69 V56.69 A1.01,1.01 0 0 1 41.57,55.68 Z"/>
+    <path android:fillColor="#2EE6C5" android:pathData="M41.57,59.04 H50.47 A1.01,1.01 0 0 1 51.48,60.05 V60.05 A1.01,1.01 0 0 1 50.47,61.06 H41.57 A1.01,1.01 0 0 1 40.56,60.05 V60.05 A1.01,1.01 0 0 1 41.57,59.04 Z"/>
+    <path android:strokeColor="#2EE6C5" android:strokeAlpha="1.0" android:strokeWidth="2.69" android:strokeLineCap="round" android:pathData="M57.78,33.00 A7.56,7.56 0 0 1 57.78,44.76"/>
+    <path android:strokeColor="#2EE6C5" android:strokeAlpha="0.7" android:strokeWidth="2.69" android:strokeLineCap="round" android:pathData="M61.98,28.80 A12.60,12.60 0 0 1 61.98,48.96"/>
+</vector>

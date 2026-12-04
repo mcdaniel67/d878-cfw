@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>D878 CFW: Bluetooth APRS and more for the AnyTone AT-D878UV / UVII</title>
+<style>
+	@font-face { font-family: "Caveat"; src: url("fonts/caveat-latin.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+	:root {
+		--paper: #f7f5ee; --dot: #c9c4b4; --graphite: #3b3b3d; --soft: #6e6c68; --faint: #a19d93;
+		--red: #c2392f; --hand: "Caveat", "Segoe Print", "Bradley Hand", cursive;
+		--mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+	}
+	* { box-sizing: border-box; }
+	html { background: var(--paper); }
+	body {
+		margin: 0; color: var(--graphite);
+		font: 17px/1.6 Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+		background-image: radial-gradient(var(--dot) 1.1px, transparent 1.2px);
+		background-size: 22px 22px; background-position: -11px -11px;
+	}
+	main { max-width: 760px; margin: 0 auto; padding: 56px 24px 96px; }
+	h1, h2, .hand { font-family: var(--hand); font-weight: 700; letter-spacing: .3px; }
+	h1 { font-size: 64px; line-height: 1; margin: 0; }
+	h1 small { display: block; font-size: 26px; font-weight: 500; color: var(--soft); margin-top: 6px; }
+	h2 { font-size: 36px; margin: 52px 0 8px; line-height: 1.1; }
+	h2 .n { color: var(--red); margin-right: 6px; }
+	p { margin: 10px 0; }
+	a { color: var(--graphite); text-decoration-color: var(--red); text-underline-offset: 3px; }
+	code { font: 14px var(--mono); background: rgba(0,0,0,.05); padding: 1px 5px; border-radius: 3px; }
+	.soft { color: var(--soft); }
+	.note { font-family: var(--hand); font-size: 22px; color: var(--red); line-height: 1.2; }
+
+	/* hand-drawn rules and boxes: real borders, roughened by an SVG displacement filter */
+	.sketch { position: relative; padding: 18px 20px; margin-top: 14px; }
+	.sketch::before {
+		content: ""; position: absolute; inset: 0; border: 1.8px solid var(--graphite); border-radius: 6px 9px 7px 10px;
+		filter: url(#pencil); opacity: .85; pointer-events: none;
+	}
+	hr { border: 0; height: 2px; margin: 40px 0; background: var(--graphite); filter: url(#pencil); opacity: .45; border-radius: 2px; }
+
+	ul.plain { padding-left: 20px; } ul.plain li { margin: 6px 0; }
+	ul.plain li::marker { content: "– "; color: var(--red); }
+
+	.shots { display: flex; gap: 26px; justify-content: center; margin: 34px 0 8px; flex-wrap: wrap; }
+	.shot { position: relative; width: 200px; margin: 0; }
+	.shot img { width: 100%; display: block; border: 1px solid #0003; box-shadow: 0 2px 6px #0002; }
+	.shot:nth-child(1) { transform: rotate(-2.2deg); } .shot:nth-child(2) { transform: rotate(1.4deg); margin-top: 18px; }
+	.shot:nth-child(3) { transform: rotate(-.8deg); }
+	.shot::before { /* masking tape */
+		content: ""; position: absolute; top: -10px; left: 50%; width: 74px; height: 22px; transform: translateX(-50%) rotate(-3deg);
+		background: rgba(236, 226, 190, .85); box-shadow: 0 1px 2px #0002; z-index: 1;
+	}
+	.shot figcaption { font-family: var(--hand); font-size: 21px; text-align: center; margin-top: 6px; color: var(--soft); }
+
+	button, .btn {
+		font: 700 24px var(--hand); color: var(--graphite); background: transparent; cursor: pointer; text-decoration: none;
+		position: relative; padding: 4px 18px; border: 0; display: inline-block;
+	}
+	button::before, .btn::before {
+		content: ""; position: absolute; inset: 0; border: 2px solid var(--graphite); border-radius: 12px 8px 11px 7px; filter: url(#pencil);
+	}
+	button.go { color: var(--red); } button.go::before { border-color: var(--red); }
+	button:hover::before, .btn:hover::before { background: rgba(194, 57, 47, .07); }
+	button:disabled { opacity: .35; cursor: not-allowed; }
+
+	.drop { margin-top: 12px; padding: 26px; text-align: center; }
+	.drop.over::before { border-color: var(--red); }
+	.ok { color: #2e6b3a; } .bad { color: var(--red); } .warn { color: #8a5a00; }
+	.key { font: 600 30px var(--mono); letter-spacing: 0.12em; padding: 8px 0; }
+	.bar { height: 14px; margin-top: 14px; position: relative; }
+	.bar::before { content: ""; position: absolute; inset: 0; border: 1.6px solid var(--graphite); border-radius: 4px; filter: url(#pencil); }
+	.bar > div { height: 100%; width: 0; background: repeating-linear-gradient(-45deg, var(--graphite) 0 2px, transparent 2px 6px); opacity: .55; transition: width .2s; }
+	#log { font: 13px/1.5 var(--mono); color: var(--soft); white-space: pre-wrap; margin-top: 12px; max-height: 220px; overflow: auto; }
+	table { border-collapse: collapse; width: 100%; margin-top: 8px; font-size: 16px; }
+	td { padding: 6px 8px; vertical-align: top; border-bottom: 1px dashed var(--faint); }
+	td:first-child { white-space: nowrap; color: var(--soft); }
+	details summary { cursor: pointer; font-family: var(--hand); font-size: 22px; }
+	.mods { list-style: none; padding: 0; margin: 12px 0 0; }
+	.mods li { margin: 0 0 10px; }
+	.mods label { display: grid; grid-template-columns: 30px 1fr; cursor: pointer; }
+	.mods input { appearance: none; width: 20px; height: 20px; margin: 5px 0 0; position: relative; cursor: pointer; }
+	.mods input::before { content: ""; position: absolute; inset: 0; border: 1.8px solid var(--graphite); border-radius: 3px 5px 4px 6px; filter: url(#pencil); }
+	.mods input:checked::after { content: "✓"; position: absolute; left: 2px; top: -9px; font: 700 26px var(--hand); color: var(--red); }
+	.mods input:disabled { cursor: default; opacity: .55; }
+	.mods input:focus-visible { outline: 2px solid var(--red); outline-offset: 3px; }
+	.mods .soft { display: block; font-size: 15px; line-height: 1.45; }
+	.modal { position: fixed; inset: 0; background: rgba(247,245,238,.88); display: none; place-items: center; padding: 20px; }
+	.modal.show { display: grid; }
+	.modal .sketch { background: var(--paper); max-width: 440px; }
+	footer { margin-top: 60px; font-family: var(--hand); font-size: 22px; color: var(--soft); }
+	@media (max-width: 560px) { h1 { font-size: 50px; } .shot { width: 46%; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+	<filter id="pencil" x="-2%" y="-20%" width="104%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.018" numOctaves="2" seed="3"/><feDisplacementMap in="SourceGraphic" scale="1.5"/></filter>
+</svg>
+<main>
+	<h1>D878 CFW <small>Bluetooth APRS and a phone remote for the AnyTone AT-D878UV / UVII</small></h1>
+
+	<p>The D878 has a Bluetooth board for headsets and a packet modem for APRS, but you can't do much with either from a
+		phone. D878 CFW is a set of firmware mods plus an Android app that fixes that: the phone sends and hears APRS through the
+		radio, shows who's around on a map, and works the radio's knob and keys from across the room.</p>
+	<p class="soft">It's a hobby project by NI7O, built on <a href="https://github.com/madcamel/anytone878_kitchen">anytone878_kitchen</a>.
+		It works on my UVII Plus. Read the fine print at the bottom before you flash anything.</p>
+
+	<div class="shots">
+		<figure class="shot"><img src="img/radio.webp" alt="Radio screen: channel, frequency, S-meter, tuning knob"><figcaption>the radio</figcaption></figure>
+		<figure class="shot"><img src="img/map.webp" alt="Map of APRS stations"><figcaption>who's around</figcaption></figure>
+		<figure class="shot"><img src="img/aprs.webp" alt="List of stations heard"><figcaption>heard list</figcaption></figure>
+	</div>
+
+	<h2>What you get</h2>
+	<ul class="plain">
+		<li><b>APRS over Bluetooth.</b> The radio's TNC speaks plain KISS over the Bluetooth board's BLE link, both ways.
+			The D878 Remote app uses it, and so can any BLE KISS app.</li>
+		<li><b>A remote head.</b> Channel name, frequency, S-meter and TX/RX on the phone, plus the knob and keys. These
+			controls are locked to a code that only you have.</li>
+		<li><b>A map.</b> Stations land on OpenStreetMap, including Mic-E mobiles, with distance and bearing from you.
+			You can beacon your own position from the phone's GPS.</li>
+		<li><b>Scan that stays put.</b> Stopping a channel scan keeps you on the channel that had activity, not where you started.</li>
+	</ul>
+
+	<hr>
+
+	<h2><span class="n">1</span>Load AnyTone's firmware</h2>
+	<p>Grab the official <b>V4.00</b> firmware zip for your radio from your dealer (BridgeCom has it on their support
+		pages) and drop it below. This page patches that file right here in your browser. Nothing gets uploaded, and
+		this site doesn't host any AnyTone firmware.</p>
+	<div id="drop" class="sketch drop">Drop the zip here, or <label style="cursor:pointer"><u>pick the files</u><input id="files" type="file" multiple accept=".zip,.CDD,.cdd,.spi,.SPI" hidden></label></div>
+	<p id="fwstatus" class="soft"></p>
+
+	<h2><span class="n">2</span>Pick what you want</h2>
+	<p>Untick anything you'd rather leave stock. You can come back and flash a different mix any time.</p>
+	<ul class="mods" id="mods">
+		<li><label><input type="checkbox" data-mod="tnc" checked><span><b>Bluetooth APRS and phone remote.</b>
+			<span class="soft">Adds TNC Mode to the main menu. The D878 Remote app needs this one.</span></span></label></li>
+		<li><label><input type="checkbox" data-mod="scanstay" checked><span><b>Scan stays put.</b>
+			<span class="soft">Stopping a channel scan keeps you on the channel that had activity. A scan-list channel
+			that isn't in any zone can't be kept, so stopping on one of those goes back the stock way.</span></span></label></li>
+		<li><label><input type="checkbox" data-mod="knobmenu" checked><span><b>Knob scrolls menus.</b>
+			<span class="soft">The channel knob moves through the menu and pick lists, like Up and Down.</span></span></label></li>
+		<li><label><input type="checkbox" checked disabled><span><b>Buttonless updates.</b>
+			<span class="soft">Always included: it's how this page flashes the radio again without the PTT + PF3 dance.</span></span></label></li>
+	</ul>
+
+	<h2><span class="n">3</span>Flash the radio</h2>
+	<p>Use the radio's USB programming cable and <b>Chrome, Edge or Brave on a computer</b> (the browsers with
+		Web Serial). A radio that already runs these mods updates without buttons. A stock radio has to go through
+		bootloader mode once, and the page walks you through it.</p>
+	<div id="keybox" style="display:none" class="sketch">
+		<span class="note">Your radio code. You'll type it into the app:</span>
+		<div class="key" id="key"></div>
+		<button id="copykey">copy</button>
+		<p class="soft">In D878 Remote: <b>Settings → Radio code</b>. It unlocks the remote controls (APRS works
+			without it). It's baked into the firmware you flash, so keep it somewhere. This browser remembers it,
+			and flashing again from here keeps the same code.</p>
+	</div>
+	<p style="margin-top:18px"><button class="go" id="flash" disabled>flash it</button>
+		<span id="serialwarn" class="warn"></span></p>
+	<div class="bar"><div id="bar"></div></div>
+	<div id="log"></div>
+
+	<h2><span class="n">4</span>Install the app</h2>
+	<p id="notnc" class="warn" style="display:none">You left out Bluetooth APRS, so the app has nothing to talk to.</p>
+	<p>Android 13 or newer. On the radio, turn on Bluetooth and <b>TNC Mode</b> (last row of the main menu). Then
+		open D878 Remote, go to Settings and tap Scan. The radio shows up as <code>ELET_AGHF_LE…</code>.</p>
+	<p><a class="btn" href="d878-remote.apk" download>download d878-remote.apk</a> <span class="soft">3 MB, signed</span></p>
+	<details><summary>using APRSdroid or another app?</summary>
+		<p class="soft">Anything that speaks KISS over BLE can use the radio: service <code>FFE1</code>, write
+			<code>FFE3</code>, notify <code>FFE2</code>. Keep each write under 100 bytes.</p></details>
+
+	<hr>
+
+	<h2>Fine print</h2>
+	<table>
+		<tr><td>Firmware</td><td>Only the unmodified official V4.00 for the AT-D878UV or D878UVII works. The page checks
+			the file's SHA-256 before doing anything.</td></tr>
+		<tr><td>Bands</td><td>Your radio keeps its stock band plan. If you want more, the band unlock lives in the
+			kitchen repo, and you build that one yourself.</td></tr>
+		<tr><td>Recovery</td><td>The bootloader is never touched. If a flash goes wrong, power on holding PTT + PF3
+			and flash again.</td></tr>
+		<tr><td>Security</td><td>The APRS side is open to any nearby Bluetooth app while TNC Mode is on, so turn TNC Mode
+			off when you're not using it. The remote controls need your radio code.</td></tr>
+		<tr><td>Licence</td><td>Transmitting needs an amateur licence. What you send is on you.</td></tr>
+		<tr><td>Not official</td><td>This isn't affiliated with or endorsed by AnyTone / Qixiang. It comes with no
+			warranty.</td></tr>
+		<tr><td>Tested</td><td>On an AT-D878UVII Plus. The AT-D878UV build is the same code and passes the same
+			emulated tests, but nobody has run it on a real UV yet. If you do, tell me how it went.</td></tr>
+		<tr><td>Source</td><td><a href="https://github.com/mcdaniel67/d878-cfw">github.com/mcdaniel67/d878-cfw</a> (MIT): the app,
+			this page, and how the patches are made. The firmware mods are on
+			<a href="https://github.com/mcdaniel67/anytone878_kitchen/tree/work">this anytone878_kitchen fork</a>.</td></tr>
+		<tr><td>Credits</td><td><a href="https://github.com/madcamel/anytone878_kitchen">anytone878_kitchen</a> (MIT) ·
+			map © OpenStreetMap contributors · Caveat font (OFL)</td></tr>
+	</table>
+
+	<footer>73 de NI7O</footer>
+</main>
+
+<div class="modal" id="bootmodal"><div class="sketch">
+	<h2 style="margin-top:0">Bootloader mode</h2>
+	<p>1. Turn the radio <b>off</b>.<br>2. Hold <b>PTT</b> and <b>PF3</b> (the side button under PTT) and turn it <b>on</b>.<br>
+		3. Let go when the LED blinks red.</p>
+	<p><button class="go" id="bootgo">ready</button></p>
+</div></div>
+
+<script type="module">
+import { unzip, buildImage, flash, pickFirmware, normCode, showCode } from "./flasher.js";
+
+const $ = (id) => document.getElementById(id);
+const patchsets = await (await fetch("patchsets.json")).json();
+let built = null, cdd = null, spi = null;
+// one radio code per browser: the one on the radio already, else a fresh one that sticks across rebuilds
+let code = normCode(localStorage.getItem("d878-code") || localStorage.getItem("kerchunk-code") || "");   // kerchunk-: the old name
+
+if (!("serial" in navigator)) $("serialwarn").textContent = "  This browser can't talk to USB serial devices. Use Chrome, Edge or Brave on a computer.";
+
+const boxes = [...document.querySelectorAll("#mods input[data-mod]")];
+const saved = JSON.parse(localStorage.getItem("d878-mods") || "null");
+if (Array.isArray(saved)) for (const b of boxes) b.checked = saved.includes(b.dataset.mod);
+const picked = () => boxes.filter((b) => b.checked).map((b) => b.dataset.mod);
+const NAMES = { tnc: "Bluetooth APRS", scanstay: "scan stays put", knobmenu: "knob scrolls menus", selfflash: "buttonless updates" };
+
+function showMods() {
+	$("notnc").style.display = picked().includes("tnc") ? "none" : "";
+}
+
+let gen = 0;
+async function rebuild() {
+	showMods();
+	if (!cdd) return;
+	const g = ++gen;
+	$("flash").disabled = true;
+	try {
+		const b = await buildImage(patchsets, cdd, code, picked());
+		if (g !== gen) return;           // a newer tick is building
+		built = b;
+		if (built.code) code = built.code;
+		const model = built.set.model === "uvii" ? "AT-D878UVII" : "AT-D878UV";
+		$("fwstatus").innerHTML = `<span class="ok">✓ ${model} V4.00, official and unmodified. Ready to patch with ` +
+			`${built.set.mods.map((m) => NAMES[m] || m).join(", ")}.</span>` +
+			(spi ? "" : `<br><span class="warn">There's no .spi file. That's fine for a radio already running these mods, but a stock radio needs it, so drop the whole zip.</span>`);
+		$("key").textContent = built.code ? showCode(built.code) : "";
+		$("keybox").style.display = built.key ? "" : "none";
+		$("flash").disabled = !("serial" in navigator);
+	} catch (e) {
+		if (g !== gen) return;
+		built = null;
+		$("flash").disabled = true;
+		$("keybox").style.display = "none";
+		$("fwstatus").innerHTML = `<span class="bad">${e.message}</span>`;
+	}
+}
+
+async function load(files) {
+	$("fwstatus").textContent = "reading…";
+	cdd = null; spi = null; built = null;
+	try {
+		const entries = {};
+		for (const f of files) {
+			if (/\.zip$/i.test(f.name)) Object.assign(entries, await unzip(f));
+			else entries[f.name] = new Uint8Array(await f.arrayBuffer());
+		}
+		const fw = await pickFirmware(patchsets, entries);
+		if (!fw) throw new Error("No official AT-D878UV / D878UVII V4.00 firmware in there. It has to be the unmodified V4.00 release.");
+		cdd = fw.cdd; spi = fw.spi;
+	} catch (e) {
+		$("flash").disabled = true;
+		$("fwstatus").innerHTML = `<span class="bad">${e.message}</span>`;
+		return;
+	}
+	await rebuild();
+}
+
+for (const b of boxes) b.addEventListener("change", () => {
+	localStorage.setItem("d878-mods", JSON.stringify(picked()));
+	rebuild();
+});
+showMods();
+
+$("files").addEventListener("change", (e) => load([...e.target.files]));
+const drop = $("drop");
+drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); load([...e.dataTransfer.files]); });
+$("copykey").addEventListener("click", () => navigator.clipboard.writeText($("key").textContent));
+
+const log = (m) => { $("log").textContent += m + "\n"; $("log").scrollTop = 1e9; };
+$("flash").addEventListener("click", async () => {
+	$("flash").disabled = true;
+	$("log").textContent = "";
+	try {
+		if (built.code) localStorage.setItem("d878-code", built.code);   // the code going onto the radio
+		await flash(built.image, {
+			log,
+			progress: (f) => { $("bar").style.width = (100 * f).toFixed(1) + "%"; },
+			spi,
+			model: built.set.model,
+			askBootloader: () => new Promise((res) => {
+				if (!spi) throw new Error("This radio needs bootloader mode, and that needs the .spi file. Drop the whole firmware zip.");
+				$("bootmodal").classList.add("show");
+				$("bootgo").onclick = () => { $("bootmodal").classList.remove("show"); res(); };
+			}),
+		});
+		if (built.code) {
+			log("✓ All done. Turn on Bluetooth and TNC Mode on the radio, then open D878 Remote.");
+			log(`  In the app, Settings → Radio code: ${showCode(built.code)}`);
+		} else log("✓ All done.");
+	} catch (e) {
+		log("✗ " + e.message);
+	} finally {
+		$("flash").disabled = false;
+	}
+});
+</script>
+</body>
+</html>

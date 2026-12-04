@@ -1,0 +1,110 @@
+# D878 CFW
+
+## Human Description
+
+Here's a basic web installer to add some "nice to haves" to the Anytone 878. I've directly tested in on my UVII+ and it's worked pretty well. Scanning is just a simple quality of life patch and the APRS app is the cool part.
+
+It's a clean, modern android app which pairs directly with your radio (keyed to your firmware!) to enable APRS. When the radio is in TNC mode, your phone can automatically reconnect and interact with the 878 totally wirelessly with bluetooth.
+
+I'd like to build some more advanced functionality, including porting the waterfall (UVII's memory needs optimization) and other setting management. For now, this is a nice start.
+
+## Agentic Readme
+
+Bluetooth APRS and a phone remote for the AnyTone AT-D878UV / AT-D878UVII.
+
+The D878's APRS/Bluetooth board can talk BLE, but stock firmware only uses it for headsets and a PTT
+button. D878 CFW is two pieces that fix that:
+
+- **Firmware mods** (built from [anytone878_kitchen](https://github.com/madcamel/anytone878_kitchen); these mods
+  are on [this fork's `work` branch](https://github.com/mcdaniel67/anytone878_kitchen/tree/work) until upstreamed)
+  that turn the board's BLE link into a KISS TNC and a small remote-control channel, plus two small
+  quality-of-life fixes (scan stays put, knob scrolls menus).
+- **An Android app, D878 Remote,** that uses it: a live APRS map and station list, beaconing from the phone's GPS,
+  and the radio's channel, frequency, S-meter, knob and keys on your phone.
+
+<p align="center">
+  <img src="site/img/radio.webp" width="220" alt="Radio screen">
+  <img src="site/img/map.webp" width="220" alt="Map">
+  <img src="site/img/aprs.webp" width="220" alt="Heard list">
+</p>
+
+## Install
+
+1. **Flash the radio** from the web flasher, **https://mcdaniel67.github.io/d878-cfw/** (the `site/`
+   folder): drop in AnyTone's official V4.00 firmware zip, tick the features you want, and the page
+   patches it in your browser and flashes it over USB. You need a Chromium browser (Chrome, Edge or
+   Brave) on a computer. A stock radio goes through bootloader mode once (power on holding PTT + PF3);
+   after that, updates need no buttons. The page shows an 8-character
+   **radio code** (like `K7QM-3XRP`): keep it, the app needs it.
+2. **Install the app** (`site/d878-remote.apk`, Android 13+). On the radio, turn on Bluetooth and
+   **TNC Mode** (last row of the main menu). In the app go to Settings → Scan, pick
+   `ELET_AGHF_LE…`, and type the radio code under Settings → Radio code.
+
+The page never serves AnyTone's firmware. It applies patches to the file you supply, which must be the
+unmodified official V4.00 release (it checks the SHA-256). Your radio keeps its stock band plan.
+
+## What works
+
+- **APRS both ways over BLE.** Received packets show up on the map (uncompressed and Mic-E positions)
+  and in the heard list. Beacons go out through the radio on its current channel. It must be an analog
+  simplex channel: the TNC refuses to transmit with a repeater offset.
+- **Remote head.** The phone shows channel names, frequencies, TX/RX, squelch and RSSI, and works the
+  knob and keys (never PTT). It needs the radio code.
+- **Any BLE KISS client.** The APRS side is plain KISS on service `FFE1` (write `FFE3`, notify `FFE2`),
+  so other apps can use it too. Keep each write under 100 bytes.
+- **Scan stays put.** Stopping a channel scan keeps the channel that had activity (the `scanstay` mod).
+  A scan-list channel that's in no zone can't be kept (memory mode only sits on zone members), so stopping
+  on one of those goes back the stock way.
+- **Knob scrolls menus.** The channel knob works the menu and pick lists like Up/Down (the `knobmenu` mod).
+- **Pick and choose.** The web flasher has a checkbox per feature. `selfflash` (buttonless updates) is
+  always in.
+
+## Limits
+
+- One BLE connection at a time. The radio's Bluetooth range is a few rooms.
+- TNC mode turns dual watch off and makes the main channel analog. Turning it off puts both back.
+- While TNC mode is on, any nearby BLE KISS app can make the radio transmit APRS. The remote controls
+  are locked to your radio code, but its key goes over BLE once per connection, so a BLE sniffer next to you
+  could catch it. Turn TNC mode off when you're not using it.
+- Tested on an AT-D878UVII Plus. The AT-D878UV builds from the same code and passes the same emulation
+  tests, but nobody has run it on a real radio yet. Both web flasher paths (bootloader and buttonless)
+  are hardware-tested on the UVII.
+
+## Building
+
+**App:** JDK 21 and the Android SDK, then `./gradlew assembleDebug` (`testDebugUnitTest` for the tests). Release builds are signed with a
+key read from `~/.config/d878-cfw/release.properties` (`storeFile`, `storePassword`, `keyAlias`,
+`keyPassword`). Without it, release builds come out unsigned. `tools/make_icon.py` regenerates the icons.
+
+**Patch sets** (`site/patchsets.json`) come from the kitchen (the fork's `work` branch, above), one per
+model and per combination of optional mods (`knobmenu`, `scanstay`, `tnc`; `selfflash` is in all of them),
+so the page's checkboxes pick a build that ran the kitchen's emulation tests as-is. They contain only the
+bytes the mods change or add, with no AnyTone code. With the kitchen checked out next to this repo (or
+`KITCHEN=/path`):
+
+```
+tools/build_patchsets.sh
+```
+
+`--region 0` means the stock band plan. The band unlock stays a build-it-yourself kitchen feature and
+is never in the public patch sets.
+
+**Site:** static files, nothing to build. Serve `site/` from any web server. Web Serial needs
+`https://` or `localhost`.
+
+## How it works
+
+- Firmware side: the kitchen's `tnc` mod. BLE framing, the remote protocol and its login are in the
+  kitchen's `docs/remote.md` and `docs/aprs.md` ("BLE data pipe"). The flashing protocols are in its
+  `tools/flash.py` and `tools/selfflash.py`, ported to JavaScript in `site/flasher.js`.
+- App side: `RadioLink.kt` (BLE, MTU, write queue, reconnect), `AppState.kt` (session, liveness,
+  beaconing), `Kiss.kt` and `Aprs.kt` (framing, Mic-E, beacon encoding).
+
+## Credits and licence
+
+MIT, see `LICENSE`. Built on [anytone878_kitchen](https://github.com/madcamel/anytone878_kitchen)
+(MIT). Map © OpenStreetMap contributors via [osmdroid](https://github.com/osmdroid/osmdroid)
+(Apache-2.0). Site headings use Caveat (SIL OFL, `site/fonts/OFL.txt`). Not affiliated with or
+endorsed by AnyTone / Qixiang. No warranty. Transmitting needs an amateur licence.
+
+73 de NI7O
