@@ -55,8 +55,14 @@ class MainActivity : ComponentActivity() {
 		if (r.values.all { it }) app.scan()
 	}
 
+	private val loc = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+
 	private val locPerm = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-		if (r.values.any { it }) app.startGps()
+		if (loc.any { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) {
+			app.startGps()
+			// already running without the location type (granted just now): re-promote it with location
+			if (app.conn.value != AppState.Conn.IDLE && !app.demo.value) RadioService.start(this)
+		}
 	}
 
 	private fun scan() {
@@ -68,8 +74,12 @@ class MainActivity : ComponentActivity() {
 		super.onCreate(savedInstanceState)
 		enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
 		app = AppState.get(this)
-		val loc = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-		if (loc.any { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) app.startGps() else locPerm.launch(loc)
+		val notif = Manifest.permission.POST_NOTIFICATIONS
+		// one request: location (beacons) + notifications (the "connected" notice that keeps the link alive)
+		val ask = (if (loc.any { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) emptyArray() else loc) +
+			(if (checkSelfPermission(notif) == PackageManager.PERMISSION_GRANTED) emptyArray() else arrayOf(notif))
+		if (loc.any { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) app.startGps()
+		if (ask.isNotEmpty()) locPerm.launch(ask)
 		if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) app.autoConnect()
 		setContent {
 			D878Theme {

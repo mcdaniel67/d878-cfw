@@ -38,6 +38,15 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 	val keyHex = mutableStateOf(prefs.getString("key", "") ?: "")
 	val lastAddress = mutableStateOf(prefs.getString("addr", null))
 	val demo = mutableStateOf(false)
+	val log = TripLog(context)
+
+	/** What the firmware's RSSI byte is really doing (uncalibrated: see SMeter). Null in demo mode. */
+	data class RssiDiag(val raw: Int, val floor: Int?, val busyPct: Int)
+	val rssiDiag = mutableStateOf<RssiDiag?>(null)
+	val rssiFloor = mutableStateOf<Int?>(null)      // learned noise floor (raw), null until enough samples
+	private var lastGoodRssi = 0xFF
+	private val quiet = ArrayDeque<Int>()            // recent valid readings with squelch closed, not transmitting
+	private val busyRing = ArrayDeque<Boolean>()     // recent replies: was the chip busy (0xFF)?
 
 	// my station
 	val callsign = mutableStateOf(prefs.getString("call", "") ?: "")
@@ -103,11 +112,13 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 		val dest = head.substringAfter('>').substringBefore(',')
 		val path = head.substringAfter('>').substringAfter(',', "")
 		val h = Heard(System.currentTimeMillis(), src, tnc2.substringAfter(':'), if (mine) "sent from this phone" else path, tnc2)
+		if (!demo.value) log.packet(tnc2, mine)
 		heard.add(0, h)
 		if (heard.size > 200) heard.removeAt(heard.size - 1)
 		val i = stations.indexOfFirst { it.call == src }
 		val prev = if (i >= 0) stations.removeAt(i) else null
 		stations.add(0, Station(src, h, (prev?.count ?: 0) + 1, Aprs.position(dest, h.text) ?: prev?.pos))
+		RadioService.update(context)
 	}
 
 	// ---- connection
@@ -148,6 +159,7 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 		prefs.edit().putString("addr", address).apply()
 		devices.clear()
 		conn.value = Conn.CONNECTING
+		RadioService.start(context)
 		link.connect(address)
 	}
 
@@ -157,9 +169,13 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 		link.disconnect()
 		conn.value = Conn.IDLE
 		status.value = null
+		rssiDiag.value = null
 		loginStartedAt = 0L
 		noAnswer.value = false
 		detail.value = "Not connected"
+		RadioService.stop(context)
+		log.conn("user disconnect")
+		log.flush()
 	}
 
 	fun setKey(hex: String) {
@@ -240,8 +256,29 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 				conn.value = if (ok) Conn.UNLOCKED else Conn.WRONG_KEY
 				detail.value = if (ok) "Connected" else "Radio code doesn't match"
 			}
-			'S' -> RadioStatus.parse(b, 2)?.let { lastReplyAt = System.currentTimeMillis(); status.value = it }
+			'S' -> RadioStatus.parse(b, 2)?.let { lastReplyAt = System.currentTimeMillis(); onStatus(it) }
 		}
+	}
+
+	// The RSSI byte is AT1846S 0x1B >> 8 read without waiting for the chip's bus lock: 0xFF means stock
+	// held it at that moment. Hold the last good value through those, and learn the noise floor from
+	// readings taken with the squelch closed (the absolute scale isn't calibrated to dBm).
+	private fun onStatus(st: RadioStatus) {
+		log.status(st)
+		val busy = st.rssi == 0xFF
+		if (st.rxMain != status.value?.rxMain) { quiet.clear(); rssiFloor.value = null }   // floor differs per band/channel
+		busyRing.addLast(busy)
+		if (busyRing.size > 60) busyRing.removeFirst()
+		if (!busy) {
+			lastGoodRssi = st.rssi
+			if (!st.squelchOpen && !st.txOn) {
+				quiet.addLast(st.rssi)
+				if (quiet.size > 120) quiet.removeFirst()
+				if (quiet.size >= 10) rssiFloor.value = quiet.sorted()[quiet.size / 5]   // 20th percentile
+			}
+		}
+		rssiDiag.value = RssiDiag(st.rssi, rssiFloor.value, busyRing.count { it } * 100 / busyRing.size)
+		status.value = if (busy) st.copy(rssi = lastGoodRssi) else st
 	}
 
 	override fun onDevice(name: String, address: String, rssi: Int) {
@@ -251,14 +288,17 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 	}
 
 	override fun onState(state: String) {
+		log.conn(state)
 		when {
 			state == "ready" && conn.value != Conn.CONNECTING -> {}   // late: the link changed meanwhile
 			state == "ready" -> {
 				retry = 0; conn.value = Conn.READY; detail.value = "Connected"
+				RadioService.awake(context, true)
 				readySince = System.currentTimeMillis(); loginStartedAt = 0L; login()
 			}
 			state.startsWith("disconnected") -> {
-				conn.value = Conn.IDLE; status.value = null; loginStartedAt = 0L; noAnswer.value = false
+				conn.value = Conn.IDLE; status.value = null; loginStartedAt = 0L; noAnswer.value = false; rssiDiag.value = null
+				RadioService.awake(context, false)
 				if (wantConnected && !demo.value) {
 					val d = backoff[minOf(retry, backoff.size - 1)]
 					retry++
@@ -272,6 +312,7 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 			state.startsWith("connect") -> detail.value = "Connecting…"
 			else -> detail.value = state
 		}
+		RadioService.update(context)
 	}
 
 	override fun onData(data: ByteArray) = kiss.feed(data)
@@ -284,6 +325,8 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 		link.stopScan()
 		link.disconnect()
 		gps.stop()
+		RadioService.stop(context)
+		log.flush()
 		conn.value = Conn.IDLE
 		synchronized(Companion) { if (instance === this) instance = null }
 	}

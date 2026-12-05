@@ -171,7 +171,14 @@ fun RadioScreen(app: AppState, goSettings: () -> Unit) {
 						color = Palette.dim, fontSize = 13.sp,
 					)
 				}
-				SMeter(st.rssi)
+				SMeter(st.rssi, app.rssiFloor.value)
+				app.rssiDiag.value?.let { d ->
+					// raw firmware numbers, until the meter is calibrated against real signals
+					Text(
+						"raw ${if (d.raw == 0xFF) "busy" else d.raw} · floor ${d.floor ?: "…"} · busy ${d.busyPct}%",
+						style = Digits, color = Palette.dim, fontSize = 11.sp,
+					)
+				}
 				if (st.dualWatch) {
 					Row(
 						Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Palette.surfaceHi).padding(12.dp),

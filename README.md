@@ -99,6 +99,10 @@ is never in the public patch sets.
   `tools/flash.py` and `tools/selfflash.py`, ported to JavaScript in `site/flasher.js`.
 - App side: `RadioLink.kt` (BLE, MTU, write queue, reconnect), `AppState.kt` (session, liveness,
   beaconing), `Kiss.kt` and `Aprs.kt` (framing, Mic-E, beacon encoding).
+  `RadioService.kt` is a foreground service that keeps the link, the heard list and timed beacons
+  running with the screen off. `TripLog.kt` writes a per-day CSV (raw RSSI, squelch, packets,
+  connection changes) for checking a drive afterwards:
+  `adb pull /sdcard/Android/data/com.ni7o.d878/files/logs/`.
 
 ## Credits and licence
 

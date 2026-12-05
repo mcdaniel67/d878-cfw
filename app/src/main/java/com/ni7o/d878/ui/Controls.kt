@@ -71,12 +71,13 @@ fun ActivityChip(tx: Boolean, rx: Boolean) {
 }
 
 /**
- * Segmented S-meter. [rssi] is the AT1846S reg 0x1B >> 8 byte (≈ dB above the chip floor); mapped
- * roughly so ~42 is the noise floor and ~100 pins it. Segments past S9 turn amber.
+ * Segmented S-meter. [rssi] is the AT1846S reg 0x1B >> 8 byte (chip dB scale, not calibrated to dBm).
+ * Zero sits at [floor] (the learned squelch-closed noise floor; 44 until one is learned) and 56 dB
+ * above it pins the meter. Segments past S9 turn amber.
  */
 @Composable
-fun SMeter(rssi: Int?, modifier: Modifier = Modifier) {
-	val target = if (rssi == null || rssi == 0xFF) 0f else ((rssi - 44) / 56f).coerceIn(0f, 1f)
+fun SMeter(rssi: Int?, floor: Int? = null, modifier: Modifier = Modifier) {
+	val target = if (rssi == null || rssi == 0xFF) 0f else ((rssi - (floor ?: 44)) / 56f).coerceIn(0f, 1f)
 	val level by animateFloatAsState(target, spring(dampingRatio = 0.7f, stiffness = 300f), label = "s")
 	val segs = 15
 	Column(modifier) {
