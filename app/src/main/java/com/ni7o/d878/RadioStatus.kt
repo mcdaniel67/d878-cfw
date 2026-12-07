@@ -7,6 +7,7 @@ data class RadioStatus(
 	val rssi: Int, val tncOn: Boolean, val nameMain: String, val nameSub: String,
 	val bleTxArmed: Boolean? = null,
 	val memoryDirectory: Boolean = false, val memoryZone: Int? = null, val memorySlot: Int? = null,
+	val memoryProgramming: Boolean = false,
 ) {
 	companion object {
 		private fun u32(b: ByteArray, o: Int): Long =
@@ -24,9 +25,10 @@ data class RadioStatus(
 				u(16) != 0, u(17) != 0, u(18) != 0, u(19) != 0, u(20), u(21) != 0,
 				name(b, o + 22), name(b, o + 38),
 				b.getOrNull(o + 54)?.let { it.toInt() != 0 },
-				b.getOrNull(o + 55)?.toInt()?.let { it in 1..2 } == true,
+				b.getOrNull(o + 55)?.toInt()?.let { it in 1..3 } == true,
 				b.getOrNull(o + 56)?.let { it.toInt() and 0xff }?.takeIf { it < 250 },
 				b.getOrNull(o + 57)?.let { it.toInt() and 0xff }?.takeIf { it < 250 },
+				b.getOrNull(o + 55)?.toInt() == 3,
 			)
 		}
 	}

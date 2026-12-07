@@ -261,7 +261,7 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 			if (beaconMin.value > 0 && pendingBeacon == null && me.value != null && beaconBlockReason() == null &&
 				(lastAttempt == null || elapsed - lastAttempt >= beaconMin.value * 60_000L)) beaconNow()
 			val tnow = System.currentTimeMillis()
-			if (conn.value == Conn.UNLOCKED && pendingBeacon == null && !demo.value && tnow - lastReplyAt > 4_000) {
+			if (conn.value == Conn.UNLOCKED && pendingBeacon == null && !memories.writing && !demo.value && tnow - lastReplyAt > 4_000) {
 				conn.value = Conn.READY                     // session lost: "Unlocking…", log in again
 				readySince = tnow
 				loginStartedAt = 0L
@@ -280,7 +280,7 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 				if (now - loginSentAt > 3_000) login()
 			}
 			if (demo.value) demoTick()
-			else if (conn.value == Conn.UNLOCKED && pendingBeacon == null) command('R'.code.toByte(), 'S'.code.toByte())
+			else if (conn.value == Conn.UNLOCKED && pendingBeacon == null && !memories.writing) command('R'.code.toByte(), 'S'.code.toByte())
 			main.postDelayed(this, if (demo.value) 200L else 1000L)
 		}
 	}
@@ -302,7 +302,7 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 			}
 			'S' -> RadioStatus.parse(b, 2)?.let { lastReplyAt = System.currentTimeMillis(); onStatus(it) }
 			'B' -> onBeaconReceipt(b)
-			'Z', 'C', 'M' -> if (memories.onReply(b)) lastReplyAt = System.currentTimeMillis()
+			'Z', 'C', 'M', 'E', 'W' -> if (memories.onReply(b)) lastReplyAt = System.currentTimeMillis()
 		}
 	}
 

@@ -54,6 +54,9 @@ unmodified official V4.00 release (it checks the SHA-256). Your radio keeps its 
 - **Saved memories.** With v8 firmware, browse and search the radio's zones and channels from the
   phone, including programmed DMR contacts, color code and time slot. Tap a memory to select it on
   the main side while the radio is in memory mode with TNC Mode off.
+- **Program a saved DMR memory.** With v9 firmware, select a DMR memory and review a change to its
+  color code, time slot, or transmit talkgroup in the app. The radio reads back the saved record
+  before reporting success.
 - **Any BLE KISS client.** The APRS side is plain KISS on service `FFE1` (write `FFE3`, notify `FFE2`),
   so other apps can use it too. Keep each write under 100 bytes.
 - **Scan stays put.** Stopping a channel scan keeps the channel that had activity (the `scanstay` mod).

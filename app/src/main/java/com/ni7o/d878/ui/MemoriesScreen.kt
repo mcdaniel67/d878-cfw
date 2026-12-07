@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -23,9 +25,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.ni7o.d878.AppState
 import com.ni7o.d878.MemoryChannel
+import com.ni7o.d878.MemoryDirectory
+import com.ni7o.d878.MemoryEdit
 import java.util.Locale
 
 @Composable
@@ -34,6 +39,7 @@ fun MemoriesScreen(app: AppState, backToRadio: () -> Unit) {
 	val supported = app.conn.value == AppState.Conn.UNLOCKED && status?.memoryDirectory == true
 	val directory = app.memories
 	val zone = directory.zone.value
+	val editor = directory.editor.value
 	var query by rememberSaveable(zone?.id) { mutableStateOf("") }
 	LaunchedEffect(supported) {
 		if (supported && directory.zones.isEmpty() && !directory.loading.value) directory.loadZones()
@@ -61,6 +67,12 @@ fun MemoriesScreen(app: AppState, backToRadio: () -> Unit) {
 		)
 		if (directory.loading.value) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.rx)
 		directory.note.value?.let { Text(it, color = Palette.dim) }
+		if (status.memoryProgramming && !status.tncOn && zone?.id == status.memoryZone) {
+			val active = directory.channels.firstOrNull { it.slot == status.memorySlot && it.mode == 1 }
+			if (active != null) TextButton(onClick = { directory.edit(active) }, enabled = !directory.loading.value) {
+				Text("Edit selected DMR memory")
+			}
+		}
 		LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
 			if (zone == null) {
 				items(directory.zones.filter { it.name.contains(query, ignoreCase = true) }, key = { it.id }) {
@@ -77,6 +89,65 @@ fun MemoriesScreen(app: AppState, backToRadio: () -> Unit) {
 			}
 		}
 	}
+	if (supported && editor != null) MemoryEditor(directory, editor)
+}
+
+@Composable
+private fun MemoryEditor(directory: MemoryDirectory, edit: MemoryEdit) {
+	var ccText by rememberSaveable(edit.revision) { mutableStateOf(edit.contact.colorCode.toString()) }
+	var tsText by rememberSaveable(edit.revision) { mutableStateOf(edit.contact.timeSlot.toString()) }
+	var groupText by rememberSaveable(edit.revision) { mutableStateOf("") }
+	var review by rememberSaveable(edit.revision) { mutableStateOf(false) }
+	val cc = ccText.toIntOrNull()
+	val ts = tsText.toIntOrNull()
+	val group = if (groupText.isBlank()) 0 else groupText.toIntOrNull()?.takeIf { it in 1..0xffffff }
+	val changed = cc != edit.contact.colorCode || ts != edit.contact.timeSlot ||
+		(group != 0 && (edit.contact.type != 1 || group != edit.contact.number))
+	val valid = cc != null && cc in 0..15 && (ts == 1 || ts == 2) && group != null && changed
+	val operation = directory.loading.value
+	val numberKeyboard = KeyboardOptions(keyboardType = KeyboardType.Number)
+	val currentContact = when (edit.contact.type) {
+		0 -> "Private ${edit.contact.number}"
+		1 -> "TG ${edit.contact.number}"
+		2 -> "All Call"
+		else -> "No DMR contact"
+	}
+	AlertDialog(
+		onDismissRequest = { if (!operation) directory.closeEditor() },
+		title = { Text(if (review) "Review radio changes" else "Edit ${edit.channel.name}") },
+		text = {
+			Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+				Text(edit.channel.name, style = MaterialTheme.typography.titleMedium)
+				if (review) {
+					if (cc != edit.contact.colorCode) Text("Color code ${edit.contact.colorCode} → $cc")
+					if (ts != edit.contact.timeSlot) Text("Time slot ${edit.contact.timeSlot} → $ts")
+					if (group != null && group != 0) Text("$currentContact → TG $group")
+					if (operation) LinearProgressIndicator(Modifier.fillMaxWidth())
+				} else {
+					Text(currentContact, color = Palette.dim)
+					OutlinedTextField(ccText, { ccText = it.filter(Char::isDigit).take(2) }, singleLine = true,
+						keyboardOptions = numberKeyboard, label = { Text("Color code (0–15)") })
+					OutlinedTextField(tsText, { tsText = it.filter(Char::isDigit).take(1) }, singleLine = true,
+						keyboardOptions = numberKeyboard, label = { Text("Time slot (1 or 2)") })
+					OutlinedTextField(groupText, { groupText = it.filter(Char::isDigit).take(8) }, singleLine = true,
+						keyboardOptions = numberKeyboard, label = { Text("New talkgroup · optional") },
+						supportingText = { Text("Choose a talkgroup already saved in the radio.") })
+				}
+				directory.note.value?.let { Text(it, color = Palette.dim) }
+			}
+		},
+		confirmButton = {
+			TextButton(enabled = valid && !operation, onClick = {
+				if (!review) review = true
+				else if (cc != null && ts != null && group != null) directory.saveEdit(cc, ts, group)
+			}) { Text(if (review) "Write to radio" else "Review changes") }
+		},
+		dismissButton = {
+			TextButton(enabled = !operation, onClick = { if (review) review = false else directory.closeEditor() }) {
+				Text(if (review) "Edit" else "Cancel")
+			}
+		},
+	)
 }
 
 private fun frequency(rx: Long) = String.format(Locale.US, "%.4f", rx / 100000.0)
