@@ -6,6 +6,18 @@ object Kiss {
 	const val FESC = 0xDB
 	const val TFEND = 0xDC
 	const val TFESC = 0xDD
+	enum class TxResult { QUEUED, COMPLETE, DISABLED, CHANNEL, BUSY, FAILED, INVALID }
+	data class TxReceipt(val id: Int, val result: TxResult)
+
+	fun taggedTransmit(id: Int, ax25: ByteArray): ByteArray =
+		frame(7, byteArrayOf(id.toByte(), (id ushr 8).toByte()) + ax25)
+
+	fun transmitReceipt(body: ByteArray): TxReceipt? {
+		if (body.size != 5 || body[0] != 'r'.code.toByte() || body[1] != 'B'.code.toByte()) return null
+		val id = (body[2].toInt() and 0xff) or ((body[3].toInt() and 0xff) shl 8)
+		val result = TxResult.entries.getOrNull(body[4].toInt() and 0xff) ?: return null
+		return TxReceipt(id, result)
+	}
 
 	/** Wrap [body] as one KISS frame of [type] (0 = data on port 0). */
 	fun frame(type: Int, body: ByteArray): ByteArray {

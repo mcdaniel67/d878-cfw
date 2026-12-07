@@ -5,6 +5,7 @@ data class RadioStatus(
 	val rxMain: Long, val txMain: Long, val rxSub: Long, val txSub: Long,
 	val mainSideB: Boolean, val dualWatch: Boolean, val txOn: Boolean, val squelchOpen: Boolean,
 	val rssi: Int, val tncOn: Boolean, val nameMain: String, val nameSub: String,
+	val bleTxArmed: Boolean? = null,
 ) {
 	companion object {
 		private fun u32(b: ByteArray, o: Int): Long =
@@ -21,6 +22,7 @@ data class RadioStatus(
 				u32(b, o), u32(b, o + 4), u32(b, o + 8), u32(b, o + 12),
 				u(16) != 0, u(17) != 0, u(18) != 0, u(19) != 0, u(20), u(21) != 0,
 				name(b, o + 22), name(b, o + 38),
+				b.getOrNull(o + 54)?.let { it.toInt() != 0 },
 			)
 		}
 	}

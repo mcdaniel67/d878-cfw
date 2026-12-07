@@ -47,7 +47,8 @@ unmodified official V4.00 release (it checks the SHA-256). Your radio keeps its 
 
 - **APRS both ways over BLE.** Received packets show up on the map (uncompressed and Mic-E positions)
   and in the heard list. Beacons go out through the radio on its current channel. It must be an analog
-  simplex channel: the TNC refuses to transmit with a repeater offset.
+  simplex channel. With firmware v7+, enable **BLE TX** on the handset to transmit. The matching app
+  reports whether the radio queued, refused, or completed the beacon.
 - **Remote head.** The phone shows channel names, frequencies, TX/RX, squelch and RSSI, and works the
   knob and keys (never PTT). It needs the radio code.
 - **Any BLE KISS client.** The APRS side is plain KISS on service `FFE1` (write `FFE3`, notify `FFE2`),
@@ -63,9 +64,9 @@ unmodified official V4.00 release (it checks the SHA-256). Your radio keeps its 
 
 - One BLE connection at a time. The radio's Bluetooth range is a few rooms.
 - TNC mode turns dual watch off and makes the main channel analog. Turning it off puts both back.
-- While TNC mode is on, any nearby BLE KISS app can make the radio transmit APRS. The remote controls
-  are locked to your radio code, but its key goes over BLE once per connection, so a BLE sniffer next to you
-  could catch it. Turn TNC mode off when you're not using it.
+- Firmware v7+ gates standard BLE KISS transmissions on the handset's **BLE TX** switch. Earlier
+  firmware allows them as soon as TNC Mode is on. The remote-control login sends the code-derived
+  key over BLE once per connection.
 - Tested on an AT-D878UVII Plus. The AT-D878UV builds from the same code and passes the same emulation
   tests, but nobody has run it on a real radio yet. Both web flasher paths (bootloader and buttonless)
   are hardware-tested on the UVII.

@@ -213,7 +213,14 @@ fun MapScreen(app: AppState) {
 				onClick = { toast = app.beaconNow() },
 				containerColor = Palette.rx, contentColor = Palette.bg,
 				icon = { Icon(Icons.Rounded.SettingsInputAntenna, null) },
-				text = { Text(if (app.callsign.value.isBlank()) "Set your callsign" else "Beacon as ${app.mySource()}", fontWeight = FontWeight.SemiBold) },
+				text = {
+					val label = when {
+						app.callsign.value.isBlank() -> "Set your callsign"
+						app.status.value?.tncOn == true && app.status.value?.bleTxArmed == false -> "APRS receive only"
+						else -> "Beacon as ${app.mySource()}"
+					}
+					Text(label, fontWeight = FontWeight.SemiBold)
+				},
 				modifier = Modifier.align(Alignment.End),
 			)
 		}

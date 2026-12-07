@@ -4,6 +4,7 @@ import android.content.Context
 import android.location.Location
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import kotlin.math.sin
@@ -55,7 +56,6 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 	val comment = mutableStateOf(prefs.getString("comment", "D878 Remote") ?: "")
 	val beaconMin = mutableStateOf(prefs.getInt("beacon_min", 0))      // 0 = off
 	val me = mutableStateOf<Location?>(null)
-	val lastBeacon = mutableStateOf(0L)
 	val selected = mutableStateOf<String?>(null)                        // station callsign shown on the map
 	val scanning = mutableStateOf(false)
 	// Phone GPS: keep the newest fix (Gps filters stale/old ones); demo mode pins its own position.
@@ -71,32 +71,64 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 
 	fun startGps() = gps.start()
 	private var fetchingFix = false
+	private var fixRequest = 0
+	private data class PendingBeacon(val id: Int, val started: Long, val frame: ByteArray)
+	private var pendingBeacon: PendingBeacon? = null
+	private var beaconId = 0
+	private var lastBeaconAttempt: Long? = null
 	val lastBeaconNote = mutableStateOf<String?>(null)     // async beacon outcome for the UI
 
-	/** Send our position through the radio's TNC (plain KISS: works without the radio code). */
+	fun beaconBlockReason(): String? = when {
+		demo.value -> "Demo mode: not transmitting"
+		conn.value == Conn.READY || conn.value == Conn.WRONG_KEY -> "Unlock the radio with its code first"
+		conn.value != Conn.UNLOCKED -> "Radio not connected"
+		status.value == null -> "Waiting for radio status"
+		status.value?.tncOn == false -> "Turn on TNC Mode on the radio"
+		status.value?.bleTxArmed == false -> "Turn on BLE TX in the radio menu"
+		else -> null
+	}
+
 	fun beaconNow(): String {
+		if (callsign.value.isBlank()) return "Set your callsign first"
+		beaconBlockReason()?.let { return it }
+		if (pendingBeacon != null) return "Waiting for the radio’s beacon result"
 		val loc = me.value
-		if (!demo.value && (loc == null || Gps.ageMs(loc) > 120_000)) {
+		if (loc == null || Gps.ageMs(loc) > 120_000) {
 			// stale or none: get a fresh one, then send (never beacon an old position)
 			if (fetchingFix) return "Getting a GPS fix…"
 			fetchingFix = true
+			val request = ++fixRequest
 			gps.freshFix { l ->
+				if (request != fixRequest) return@freshFix
 				fetchingFix = false
-				if (l != null && Gps.ageMs(l) <= 120_000) { me.value = l; beaconNow() }
+				if (l != null && Gps.ageMs(l) <= 120_000) { me.value = l; lastBeaconNote.value = beaconNow() }
 				else lastBeaconNote.value = "No GPS fix: beacon not sent"
 			}
 			return "Getting a GPS fix…"
 		}
-		loc ?: return "No GPS fix yet"
-		if (callsign.value.isBlank()) return "Set your callsign first"
-		if (demo.value) return "Demo mode: not transmitting"
-		if (conn.value != Conn.READY && conn.value != Conn.UNLOCKED && conn.value != Conn.WRONG_KEY) return "Radio not connected"
 		val f = Aprs.beacon(mySource(), listOf("WIDE1-1"), loc.latitude, loc.longitude, symbol.value, comment.value)
-		link.send(Kiss.frame(0, f))
-		lastBeacon.value = System.currentTimeMillis()
-		Kiss.tnc2(f)?.let { addHeard(it, mine = true) }
-		lastBeaconNote.value = "Beacon sent as ${mySource()}"
-		return "Beacon sent as ${mySource()}"
+		val now = SystemClock.elapsedRealtime()
+		lastBeaconAttempt = now
+		if (status.value?.bleTxArmed == null) {
+			link.send(Kiss.frame(0, f))
+			return "Beacon queued for Bluetooth · radio result unavailable"
+		}
+		beaconId = (beaconId + 1) and 0xffff
+		pendingBeacon = PendingBeacon(beaconId, now, f)
+		link.send(Kiss.taggedTransmit(beaconId, f))
+		return "Beacon requested"
+	}
+
+	private fun finishPendingBeacon(note: String) {
+		if (pendingBeacon == null) return
+		pendingBeacon = null
+		lastBeaconNote.value = note
+	}
+
+	private fun cancelBeacon(note: String) {
+		fetchingFix = false
+		fixRequest++
+		finishPendingBeacon(note)
 	}
 
 	private val kiss = Kiss.Decoder { type, body ->
@@ -152,6 +184,8 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 	}
 
 	fun connect(address: String) {
+		cancelBeacon("Connection changed · beacon result unknown")
+		status.value = null
 		wantConnected = true
 		retry = 0
 		main.removeCallbacks(reconnect)
@@ -164,6 +198,7 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 	}
 
 	fun disconnect() {
+		cancelBeacon("Disconnected · beacon result unknown")
 		wantConnected = false
 		main.removeCallbacks(reconnect)
 		link.disconnect()
@@ -214,10 +249,15 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 
 	private val poller = object : Runnable {
 		override fun run() {
-			if (beaconMin.value > 0 && !demo.value && me.value != null &&
-				System.currentTimeMillis() - lastBeacon.value > beaconMin.value * 60_000L) beaconNow()
+			val elapsed = SystemClock.elapsedRealtime()
+			pendingBeacon?.let {
+				if (elapsed - it.started > 45_000) finishPendingBeacon("Radio receipt timed out · beacon result unknown")
+			}
+			val lastAttempt = lastBeaconAttempt
+			if (beaconMin.value > 0 && pendingBeacon == null && me.value != null && beaconBlockReason() == null &&
+				(lastAttempt == null || elapsed - lastAttempt >= beaconMin.value * 60_000L)) beaconNow()
 			val tnow = System.currentTimeMillis()
-			if (conn.value == Conn.UNLOCKED && !demo.value && tnow - lastReplyAt > 4_000) {
+			if (conn.value == Conn.UNLOCKED && pendingBeacon == null && !demo.value && tnow - lastReplyAt > 4_000) {
 				conn.value = Conn.READY                     // session lost: "Unlocking…", log in again
 				readySince = tnow
 				loginStartedAt = 0L
@@ -236,7 +276,7 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 				if (now - loginSentAt > 3_000) login()
 			}
 			if (demo.value) demoTick()
-			else if (conn.value == Conn.UNLOCKED) command('R'.code.toByte(), 'S'.code.toByte())
+			else if (conn.value == Conn.UNLOCKED && pendingBeacon == null) command('R'.code.toByte(), 'S'.code.toByte())
 			main.postDelayed(this, if (demo.value) 200L else 1000L)
 		}
 	}
@@ -257,7 +297,30 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 				detail.value = if (ok) "Connected" else "Radio code doesn't match"
 			}
 			'S' -> RadioStatus.parse(b, 2)?.let { lastReplyAt = System.currentTimeMillis(); onStatus(it) }
+			'B' -> onBeaconReceipt(b)
 		}
+	}
+
+	private fun onBeaconReceipt(body: ByteArray) {
+		val receipt = Kiss.transmitReceipt(body) ?: return
+		val pending = pendingBeacon?.takeIf { it.id == receipt.id } ?: return
+		lastReplyAt = System.currentTimeMillis()
+		val note = when (receipt.result) {
+			Kiss.TxResult.QUEUED -> {
+				lastBeaconNote.value = "Radio queued the beacon"
+				return
+			}
+			Kiss.TxResult.COMPLETE -> {
+				Kiss.tnc2(pending.frame)?.let { addHeard(it, mine = true) }
+				"Radio transmitted the beacon"
+			}
+			Kiss.TxResult.DISABLED -> "Radio refused the beacon · enable TNC Mode and BLE TX"
+			Kiss.TxResult.CHANNEL -> "Radio refused the beacon · select an analog simplex channel"
+			Kiss.TxResult.BUSY -> "Channel stayed busy · beacon not sent"
+			Kiss.TxResult.FAILED -> "Radio did not confirm a complete transmission"
+			Kiss.TxResult.INVALID -> "Radio rejected the beacon frame"
+		}
+		finishPendingBeacon(note)
 	}
 
 	// The RSSI byte is AT1846S 0x1B >> 8 read without waiting for the chip's bus lock: 0xFF means stock
@@ -297,6 +360,7 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 				readySince = System.currentTimeMillis(); loginStartedAt = 0L; login()
 			}
 			state.startsWith("disconnected") -> {
+				cancelBeacon("Lost the radio · beacon result unknown")
 				conn.value = Conn.IDLE; status.value = null; loginStartedAt = 0L; noAnswer.value = false; rssiDiag.value = null
 				RadioService.awake(context, false)
 				if (wantConnected && !demo.value) {
@@ -319,6 +383,7 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 
 	/** App is going away for good: stop polling, reconnecting, beaconing and GPS. */
 	fun close() {
+		cancelBeacon("Disconnected · beacon result unknown")
 		main.removeCallbacks(poller)
 		main.removeCallbacks(reconnect)
 		wantConnected = false
@@ -342,6 +407,7 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 	private val demoCalls = listOf("KJ7T-9", "W7DK", "KB7UVC", "AI7TX-2", "KD7UBJ-1", "AC7VA-9", "WA7LAW")
 
 	fun setDemo(on: Boolean) {
+		cancelBeacon("Mode changed · beacon result unknown")
 		demo.value = on
 		heard.clear()
 		stations.clear()
