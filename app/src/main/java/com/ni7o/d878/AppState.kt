@@ -36,6 +36,7 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 	val heard = mutableStateListOf<Heard>()
 	val stations = mutableStateListOf<Station>()  // most recently heard first
 	val status = mutableStateOf<RadioStatus?>(null)
+	val memories = MemoryDirectory { request -> link.send(Kiss.frame(6, request)) }
 	val keyHex = mutableStateOf(prefs.getString("key", "") ?: "")
 	val lastAddress = mutableStateOf(prefs.getString("addr", null))
 	val demo = mutableStateOf(false)
@@ -185,6 +186,7 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 
 	fun connect(address: String) {
 		cancelBeacon("Connection changed · beacon result unknown")
+		memories.reset()
 		status.value = null
 		wantConnected = true
 		retry = 0
@@ -199,6 +201,7 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 
 	fun disconnect() {
 		cancelBeacon("Disconnected · beacon result unknown")
+		memories.reset()
 		wantConnected = false
 		main.removeCallbacks(reconnect)
 		link.disconnect()
@@ -250,6 +253,7 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 	private val poller = object : Runnable {
 		override fun run() {
 			val elapsed = SystemClock.elapsedRealtime()
+			memories.expire(elapsed)
 			pendingBeacon?.let {
 				if (elapsed - it.started > 45_000) finishPendingBeacon("Radio receipt timed out · beacon result unknown")
 			}
@@ -298,6 +302,7 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 			}
 			'S' -> RadioStatus.parse(b, 2)?.let { lastReplyAt = System.currentTimeMillis(); onStatus(it) }
 			'B' -> onBeaconReceipt(b)
+			'Z', 'C', 'M' -> if (memories.onReply(b)) lastReplyAt = System.currentTimeMillis()
 		}
 	}
 
@@ -361,6 +366,7 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 			}
 			state.startsWith("disconnected") -> {
 				cancelBeacon("Lost the radio · beacon result unknown")
+				memories.reset()
 				conn.value = Conn.IDLE; status.value = null; loginStartedAt = 0L; noAnswer.value = false; rssiDiag.value = null
 				RadioService.awake(context, false)
 				if (wantConnected && !demo.value) {

@@ -122,7 +122,7 @@ fun ConnectionPill(app: AppState) {
 // ---------------------------------------------------------------------------------------- Radio
 
 @Composable
-fun RadioScreen(app: AppState, goSettings: () -> Unit) {
+fun RadioScreen(app: AppState, goSettings: () -> Unit, goMemories: () -> Unit) {
 	val st = app.status.value
 	Column(
 		Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -191,6 +191,10 @@ fun RadioScreen(app: AppState, goSettings: () -> Unit) {
 				}
 			}
 		}
+		if (st.memoryDirectory) OutlinedButton(onClick = goMemories, modifier = Modifier.fillMaxWidth()) {
+			Text("Browse memories")
+		}
+		if (st.memoryDirectory && !st.tncOn) return@Column
 		Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
 			TuningKnob(onStep = { app.key(if (it > 0) 0x11 else 0x12) })
 		}

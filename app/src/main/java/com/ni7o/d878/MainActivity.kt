@@ -46,6 +46,7 @@ import com.ni7o.d878.ui.MapScreen
 import com.ni7o.d878.ui.Palette
 import com.ni7o.d878.ui.D878Theme
 import com.ni7o.d878.ui.RadioScreen
+import com.ni7o.d878.ui.MemoriesScreen
 import com.ni7o.d878.ui.SettingsScreen
 
 class MainActivity : ComponentActivity() {
@@ -102,7 +103,7 @@ class MainActivity : ComponentActivity() {
 								indicatorColor = Palette.rx.copy(alpha = 0.15f),
 								unselectedIconColor = Palette.dim, unselectedTextColor = Palette.dim,
 							)
-							NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Rounded.Radio, null) }, label = { Text("Radio") }, colors = c)
+							NavigationBarItem(tab == 0 || tab == 4, { tab = 0 }, { Icon(Icons.Rounded.Radio, null) }, label = { Text("Radio") }, colors = c)
 							NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Rounded.Map, null) }, label = { Text("Map") }, colors = c)
 							NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Rounded.SettingsInputAntenna, null) }, label = { Text("APRS") }, colors = c)
 							NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Rounded.Settings, null) }, label = { Text("Settings") }, colors = c)
@@ -112,9 +113,10 @@ class MainActivity : ComponentActivity() {
 					Column(Modifier.fillMaxSize().padding(pad)) {
 						AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") { t ->
 							when (t) {
-								0 -> RadioScreen(app) { tab = 3 }
+								0 -> RadioScreen(app, goSettings = { tab = 3 }, goMemories = { tab = 4 })
 								1 -> MapScreen(app)
 								2 -> AprsScreen(app)
+								4 -> MemoriesScreen(app) { tab = 0 }
 								else -> SettingsScreen(app) { scan() }
 							}
 						}
