@@ -20,8 +20,8 @@ android {
 		applicationId = "com.ni7o.d878"
 		minSdk = 33   // BLE APIs used (writeCharacteristic(c, bytes, type) etc.) are Android 13+
 		targetSdk = 37
-		versionCode = 2
-		versionName = "1.1"
+		versionCode = 3
+		versionName = "1.2"
 	}
 
 	signingConfigs {

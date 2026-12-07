@@ -122,12 +122,13 @@ fun ConnectionPill(app: AppState) {
 // ---------------------------------------------------------------------------------------- Radio
 
 @Composable
-fun RadioScreen(app: AppState, goSettings: () -> Unit, goMemories: () -> Unit) {
+fun RadioScreen(app: AppState, goSettings: () -> Unit, goMemories: () -> Unit, goProgramming: () -> Unit) {
 	val st = app.status.value
 	Column(
 		Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
 		verticalArrangement = Arrangement.spacedBy(16.dp),
 	) {
+		OutlinedButton(onClick = goProgramming, modifier = Modifier.fillMaxWidth()) { Text("Program radio via USB") }
 		if (st == null) {
 			Panel {
 				Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
