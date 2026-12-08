@@ -186,18 +186,19 @@ fun MemoriesScreen(app: AppState, backToRadio: () -> Unit) {
 
         val total = if (zone != null) indexed.size else entries.size
         val visible = if (zone != null) visibleChannels.size else visibleEntries.size
-        val unit = if (zone != null) "memories" else when (catalog) {
-            RadioListKind.SCAN -> "lists"
-            RadioListKind.GROUP -> "groups"
-            else -> "zones"
+        val (single, plural) = if (zone != null) "memory" to "memories" else when (catalog) {
+            RadioListKind.SCAN -> "list" to "lists"
+            RadioListKind.GROUP -> "group" to "groups"
+            else -> "zone" to "zones"
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val unit = if (total == 1) single else plural
             Text(if (term.isEmpty()) "$total $unit" else "$visible of $total $unit",
                 Modifier.weight(1f), color = Palette.dim, style = MaterialTheme.typography.labelMedium)
             if (action != null && actionName != null) TextButton(onClick = action, enabled = !busy) { Text(actionName) }
         }
         if (visible == 0 && !busy) {
-            Text(if (term.isNotEmpty()) "No matches for “$term”" else "No $unit saved here.", color = Palette.dim)
+            Text(if (term.isNotEmpty()) "No matches for “$term”" else "No $plural saved here.", color = Palette.dim)
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
             if (catalog != null) {
