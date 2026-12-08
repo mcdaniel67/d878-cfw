@@ -21,6 +21,9 @@ class MemoryDirectoryTest {
 		status[57] = 4
 		assertTrue(RadioStatus.parse(status, 2)!!.bluetoothMemoryEditor)
 		assertTrue(RadioStatus.parse(status, 2)!!.memoryDirectory)
+		assertFalse(RadioStatus.parse(status, 2)!!.bluetoothListEditor)
+		status[57] = 5
+		assertTrue(RadioStatus.parse(status, 2)!!.bluetoothListEditor)
 	}
 
 	@Test
@@ -125,5 +128,61 @@ class MemoryDirectoryTest {
 		assertTrue(directory.onReply(byteArrayOf(114, 74, 0, 2) + updated))
 		assertFalse(directory.writing)
 		assertEquals("Saved and verified radio settings", directory.note.value)
+	}
+
+	@Test
+	fun opensAReceiveGroupFindsASavedTalkgroupAndCommitsAgainstThePreview() {
+		val sent = mutableListOf<ByteArray>()
+		val directory = MemoryDirectory(now = { 0 }, send = { sent.add(it) })
+		directory.loadCatalog(RadioListKind.GROUP)
+		assertArrayEquals(byteArrayOf(82, 89, 2, 0), sent.last())
+		assertTrue(directory.onReply(byteArrayOf(114, 89, 0, 2, 0, -1, 1, 7) + label("Receive")))
+		directory.editList(RadioListKind.GROUP, directory.catalogEntries.single().id)
+		assertArrayEquals(byteArrayOf(82, 68, 2, 7), sent.last())
+		val revision = byteArrayOf(11, 22, 33, 44)
+		val detail = byteArrayOf(114, 68, 0, 2, 7) + revision + byteArrayOf(1) + label("Receive")
+		assertTrue(directory.onReply(detail))
+		assertArrayEquals(byteArrayOf(82, 78, 2, 7, 0) + revision, sent.last())
+		val members = byteArrayOf(114, 78, 0, 2, 7, 0, 1, -1) + revision + byteArrayOf(0, 0) + label("Local")
+		assertFalse(directory.onReply(members.copyOf().also { it[11] = 12 }))
+		assertTrue(directory.onReply(members))
+		assertEquals(listOf(RadioListMember(0, "Local")), directory.members.toList())
+		directory.lookupGroup(3100)
+		assertArrayEquals(byteArrayOf(82, 84, 0x1c, 0x0c, 0), sent.last())
+		assertTrue(directory.onReply(byteArrayOf(114, 84, 0, 0x1c, 0x0c, 0, 3, 0) + label("Regional")))
+		val result = directory.contactResult.value!!
+		assertEquals(RadioListMember(3, "Regional"), result)
+		directory.saveMembers(listOf(RadioListChange(1, 1, result.id)))
+		assertArrayEquals(byteArrayOf(82, 70, 2, 7) + revision + byteArrayOf(1, 1, 1, 3, 0), sent.last())
+		assertTrue(directory.writing)
+		assertTrue(directory.onReply(detail.copyOf().apply {
+			this[1] = 70
+			this[5] = 12
+			this[9] = 2
+		}))
+		assertEquals("Saved and verified Receive", directory.note.value)
+		assertFalse(directory.writing)
+	}
+
+	@Test
+	fun readsCandidateZoneWithoutReplacingTheZoneBeingEdited() {
+		val sent = mutableListOf<ByteArray>()
+		val directory = MemoryDirectory(now = { 0 }, send = { sent.add(it) })
+		fun row(zone: Int, id: Int, name: String) = ByteBuffer.allocate(35).order(ByteOrder.LITTLE_ENDIAN)
+			.put(byteArrayOf(114, 67, 0, zone.toByte(), 0, -1, 1, 0))
+			.putShort(id.toShort()).put(0).putInt(14652000).put(label(name)).putInt(0).array()
+		directory.openZone(MemoryZone(1, "Target"))
+		assertTrue(directory.onReply(row(1, 99, "First")))
+		directory.editList(RadioListKind.ZONE, 1)
+		val revision = byteArrayOf(1, 2, 3, 4)
+		assertTrue(directory.onReply(byteArrayOf(114, 68, 0, 0, 1) + revision + byteArrayOf(1) + label("Target")))
+		assertTrue(directory.onReply(byteArrayOf(114, 78, 0, 0, 1, 0, 1, -1) + revision + byteArrayOf(99, 0) + label("First")))
+		directory.loadCandidates(MemoryZone(2, "Source"))
+		assertTrue(directory.onReply(row(2, 101, "Candidate")))
+		assertEquals("First", directory.channels.single().name)
+		assertEquals("Candidate", directory.candidates.single().name)
+		directory.closeCandidates()
+		directory.renameList("Renamed")
+		assertArrayEquals(byteArrayOf(82, 70, 0, 1) + revision + byteArrayOf(0) + label("Renamed"), sent.last())
 	}
 }

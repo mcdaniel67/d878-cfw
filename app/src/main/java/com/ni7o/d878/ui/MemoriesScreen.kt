@@ -34,6 +34,7 @@ import com.ni7o.d878.AppState
 import com.ni7o.d878.MemoryChannel
 import com.ni7o.d878.MemoryDirectory
 import com.ni7o.d878.MemoryEdit
+import com.ni7o.d878.RadioListKind
 import java.util.Locale
 
 @Composable
@@ -42,8 +43,9 @@ fun MemoriesScreen(app: AppState, backToRadio: () -> Unit) {
 	val supported = app.conn.value == AppState.Conn.UNLOCKED && status?.memoryDirectory == true
 	val directory = app.memories
 	val zone = directory.zone.value
+	val catalog = directory.listCatalog.value
 	val editor = directory.editor.value
-	var query by rememberSaveable(zone?.id) { mutableStateOf("") }
+	var query by rememberSaveable(zone?.id, catalog) { mutableStateOf("") }
 	LaunchedEffect(supported) {
 		if (supported && directory.zones.isEmpty() && !directory.loading.value) directory.loadZones()
 	}
@@ -52,11 +54,24 @@ fun MemoriesScreen(app: AppState, backToRadio: () -> Unit) {
 		verticalArrangement = Arrangement.spacedBy(10.dp),
 	) {
 		Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-			TextButton(enabled = !directory.writing, onClick = { if (zone == null) backToRadio() else directory.closeZone() }) {
-				Text(if (zone == null) "Radio" else "Zones")
+			TextButton(enabled = !directory.writing, onClick = {
+				when {
+					catalog != null -> directory.closeCatalog()
+					zone == null -> backToRadio()
+					else -> directory.closeZone()
+				}
+			}) {
+				Text(if (zone == null && catalog == null) "Radio" else "Zones")
 			}
-			Text(zone?.name ?: "Memories", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-			if (supported) TextButton(enabled = !directory.loading.value, onClick = { if (zone == null) directory.loadZones() else directory.openZone(zone) }) {
+			Text(catalog?.label ?: zone?.name ?: "Memories",
+				style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+			if (supported) TextButton(enabled = !directory.loading.value, onClick = {
+				when {
+					catalog != null -> directory.loadCatalog(catalog)
+					zone == null -> directory.loadZones()
+					else -> directory.openZone(zone)
+				}
+			}) {
 				Text("Reload")
 			}
 		}
@@ -66,16 +81,28 @@ fun MemoriesScreen(app: AppState, backToRadio: () -> Unit) {
 		}
 		OutlinedTextField(
 			value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
-			label = { Text(if (zone == null) "Search zones" else "Search this zone") }, singleLine = true,
+			label = { Text(if (catalog != null) "Search ${catalog.label.lowercase()}" else if (zone == null) "Search zones" else "Search this zone") },
+			singleLine = true,
 		)
 		if (directory.loading.value) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.rx)
 		directory.note.value?.let { Text(it, color = Palette.dim) }
 		if (status.bluetoothMemoryEditor && status.tncOn) {
 			Text("Turn off TNC Mode on the radio to save Bluetooth edits.", color = Palette.dim)
 		}
-		if (status.bluetoothMemoryEditor && !status.tncOn && zone == null) {
-			TextButton(onClick = directory::openRadioOptions, enabled = !directory.loading.value) {
-				Text("Edit radio settings")
+		if (status.bluetoothMemoryEditor && !status.tncOn && zone == null && catalog == null) {
+			Row {
+				TextButton(onClick = directory::openRadioOptions, enabled = !directory.loading.value) {
+					Text("Edit radio settings")
+				}
+			}
+			if (status.bluetoothListEditor) Row {
+				for (kind in listOf(RadioListKind.SCAN, RadioListKind.GROUP)) {
+					TextButton(onClick = { directory.loadCatalog(kind) }, enabled = !directory.loading.value) { Text(kind.label) }
+				}
+			}
+		} else if (status.bluetoothListEditor && !status.tncOn && zone != null) {
+			TextButton(onClick = { directory.editList(RadioListKind.ZONE, zone.id) }, enabled = !directory.loading.value) {
+				Text("Edit zone")
 			}
 		}
 		if (status.memoryProgramming && !status.bluetoothMemoryEditor && !status.tncOn && zone?.id == status.memoryZone) {
@@ -85,7 +112,11 @@ fun MemoriesScreen(app: AppState, backToRadio: () -> Unit) {
 			}
 		}
 		LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-			if (zone == null) {
+			if (catalog != null) {
+				items(directory.catalogEntries.filter { it.name.contains(query, ignoreCase = true) }, key = { it.id }) {
+					MemoryRow(it.name, null, enabled = !directory.loading.value && !status.tncOn) { directory.editList(catalog, it.id) }
+				}
+			} else if (zone == null) {
 				items(directory.zones.filter { it.name.contains(query, ignoreCase = true) }, key = { it.id }) {
 					MemoryRow(it.name, if (status.memoryZone == it.id) "On radio" else null) { directory.openZone(it) }
 				}
@@ -106,6 +137,7 @@ fun MemoriesScreen(app: AppState, backToRadio: () -> Unit) {
 	}
 	if (supported && editor != null) MemoryEditor(directory, editor)
 	if (supported) directory.radioOptions.value?.let { RadioOptionsEditor(directory, it) }
+	if (supported) directory.listEditor.value?.let { RadioListEditor(directory, it) }
 }
 
 private val radioOptionChoices = listOf(

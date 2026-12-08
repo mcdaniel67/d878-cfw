@@ -65,6 +65,10 @@ unmodified official V4.00 release (it checks the SHA-256). Your radio keeps its 
 - **Bluetooth radio settings.** With v10 firmware, **Browse memories → Edit radio settings** stages
   changes to the handheld's display, brightness, backlight, key and startup tones, automatic key
   lock, auto power off, and transmit timeout.
+- **Bluetooth zone and list editor.** With v11 firmware, open **Edit zone**, **Scan lists**, or
+  **Receive groups** from the memory browser. Rename an existing list or stage member additions,
+  removals, and moves. Pick memories from saved zones or find a receive-group member by its
+  saved talkgroup number. Review the batch before writing and checking it on the radio.
 - **Any BLE KISS client.** The APRS side is plain KISS on service `FFE1` (write `FFE3`, notify `FFE2`),
   so other apps can use it too. Keep each write under 100 bytes.
 - **Scan stays put.** Stopping a channel scan keeps the channel that had activity (the `scanstay` mod).

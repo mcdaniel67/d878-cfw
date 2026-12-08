@@ -9,6 +9,12 @@ data class MemoryContact(val number: Int, val type: Int, val colorCode: Int, val
 data class MemoryChannel(val slot: Int, val id: Int, val mode: Int, val rx: Long, val name: String, val contact: MemoryContact? = null)
 data class MemorySettings(val tx: Long, val power: Int, val receiveOnly: Boolean)
 data class MemoryEdit(val channel: MemoryChannel, val revision: Long, val contact: MemoryContact, val settings: MemorySettings? = null)
+enum class RadioListKind(val label: String, val capacity: Int) {
+	ZONE("Zones", 250), SCAN("Scan lists", 50), GROUP("Receive groups", 64)
+}
+data class RadioList(val kind: RadioListKind, val id: Int, val revision: Int, val count: Int, val name: String)
+data class RadioListMember(val id: Int, val name: String)
+data class RadioListChange(val operation: Int, val position: Int, val value: Int)
 
 /** One request at a time over the radio's authenticated remote channel. */
 class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime, private val send: (ByteArray) -> Unit) {
@@ -19,11 +25,18 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 	val note = mutableStateOf<String?>(null)
 	val editor = mutableStateOf<MemoryEdit?>(null)
 	val radioOptions = mutableStateOf<List<Int>?>(null)
+	val listCatalog = mutableStateOf<RadioListKind?>(null)
+	val catalogEntries = mutableStateListOf<MemoryZone>()
+	val contactResult = mutableStateOf<RadioListMember?>(null)
+	val listEditor = mutableStateOf<RadioList?>(null)
+	val members = mutableStateListOf<RadioListMember>()
+	val candidateZone = mutableStateOf<MemoryZone?>(null)
+	val candidates = mutableStateListOf<MemoryChannel>()
 
 	private data class Request(val bytes: ByteArray, val sentAt: Long)
 	private var pending: Request? = null
 	private var optionsTag = 0
-	val writing get() = pending?.bytes?.get(1)?.toInt()?.toChar()?.let { it in "WPJ" } == true
+	val writing get() = pending?.bytes?.get(1)?.toInt()?.toChar()?.let { it in "WPJF" } == true
 
 	fun reset() {
 		pending = null
@@ -31,6 +44,9 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 		note.value = null
 		editor.value = null
 		radioOptions.value = null
+		listCatalog.value = null
+		catalogEntries.clear()
+		closeList()
 		zone.value = null
 		zones.clear()
 		channels.clear()
@@ -56,6 +72,84 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 		channels.clear()
 		note.value = null
 		editor.value = null
+	}
+
+	fun loadCatalog(kind: RadioListKind) {
+		if (pending != null || kind == RadioListKind.ZONE) return
+		listCatalog.value = kind
+		catalogEntries.clear()
+		note.value = null
+		request('Y', kind.ordinal, 0)
+	}
+
+	fun closeCatalog() {
+		if (writing) return
+		pending = null
+		loading.value = false
+		listCatalog.value = null
+		closeList()
+		note.value = null
+	}
+
+	fun editList(kind: RadioListKind, id: Int) {
+		if (pending != null) return
+		closeList()
+		note.value = null
+		request('D', kind.ordinal, id)
+	}
+
+	fun closeList() {
+		if (writing) return
+		listEditor.value = null
+		members.clear()
+		closeCandidates()
+		contactResult.value = null
+	}
+
+	fun lookupGroup(group: Int) {
+		if (pending != null || group !in 1..0xffffff || listEditor.value?.kind != RadioListKind.GROUP) return
+		contactResult.value = null
+		note.value = null
+		request('T', group, group ushr 8, group ushr 16)
+	}
+
+	fun loadCandidates(source: MemoryZone) {
+		if (pending != null || listEditor.value == null) return
+		candidateZone.value = source
+		candidates.clear()
+		request('C', source.id, 0)
+	}
+
+	fun closeCandidates() {
+		if (candidateZone.value != null && pending?.bytes?.get(1) == 'C'.code.toByte()) {
+			pending = null
+			loading.value = false
+		}
+		candidateZone.value = null
+		candidates.clear()
+	}
+
+	private fun listIdentity(list: RadioList) =
+		intArrayOf(list.kind.ordinal, list.id, *(0..3).map { list.revision ushr (8 * it) }.toIntArray())
+
+	fun renameList(name: String) {
+		val list = listEditor.value ?: return
+		if (pending != null || name == list.name || name.isBlank() || name.length > 16 || name.any { it !in ' '..'~' }) return
+		note.value = null
+		request('F', *listIdentity(list), 0, *name.encodeToByteArray().copyOf(16).map { it.toInt() }.toIntArray())
+	}
+
+	fun saveMembers(edits: List<RadioListChange>) {
+		val list = listEditor.value ?: return
+		if (pending != null || edits.size !in 1..12 || members.size != list.count) return
+		val ops = edits.flatMap { listOf(it.operation, it.position, it.value and 255, it.value ushr 8) }
+		note.value = null
+		request('F', *listIdentity(list), edits.size, *ops.toIntArray())
+	}
+
+	private fun listPage(list: RadioList, cursor: Int) {
+		val identity = listIdentity(list)
+		request('N', identity[0], identity[1], cursor, *identity.copyOfRange(2, identity.size))
 	}
 
 	fun select(channel: MemoryChannel) {
@@ -155,6 +249,7 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 			editor.value = null
 			radioOptions.value = null
 		}
+		if (request.bytes[1].toInt().toChar() in "DNF") closeList()
 		note.value = when {
 			wasWriting -> "Write result unknown · reload the memory before trying again"
 			request.bytes[1] == 'M'.code.toByte() -> "Selection result unknown · check the radio"
@@ -166,9 +261,19 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 		val req = pending?.bytes ?: return false
 		if (body.size < 3 || body[1] != req[1]) return false
 		val cmd = req[1].toInt().toChar()
-		val header = when (cmd) { 'Z' -> 6; 'E', 'W' -> 15; 'I', 'P' -> 41; 'H', 'J' -> 12; else -> 7 }
-		val echo = when (cmd) { 'W', 'P' -> 4; 'H', 'J' -> 1; else -> req.size - 2 }
+		val header = when (cmd) {
+			'Z' -> 6
+			'E', 'W' -> 15
+			'I', 'P' -> 41
+			'H', 'J' -> 12
+			'D', 'F' -> 26
+			'N' -> 12
+			'T' -> 24
+			else -> 7
+		}
+		val echo = when (cmd) { 'W', 'P' -> 4; 'H', 'J' -> 1; 'F' -> 2; 'N' -> 3; else -> req.size - 2 }
 		if (body.size < header || !req.copyOfRange(2, 2 + echo).contentEquals(body.copyOfRange(3, 3 + echo))) return false
+		if (cmd == 'N' && !req.copyOfRange(5, 9).contentEquals(body.copyOfRange(8, 12))) return false
 		pending = null
 		loading.value = false
 
@@ -182,7 +287,11 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 		if (u(2) != 0) {
 			note.value = when (u(2)) {
 				1 -> "Radio busy · return it to standby and try again"
-				2 -> if (cmd == 'J') "Radio settings changed · reopen the editor" else "Saved memories changed · reload the list"
+				2 -> when (cmd) {
+					'J' -> "Radio settings changed · reopen the editor"
+					'D', 'N', 'F' -> "The list changed on the radio · reopen the editor"
+					else -> "Saved memories changed · reload the list"
+				}
 				3 -> "Switch the radio to memory mode first"
 				4 -> "Turn off TNC Mode to change memories"
 				5 -> "Select a saved DMR memory to edit it"
@@ -192,15 +301,68 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 				9 -> "Radio couldn’t verify the write · reopen the editor"
 				10 -> "Select a different memory on the sub side before writing"
 				11 -> "Those frequencies are outside this radio’s configured band plan"
+				12 -> when (u(3)) {
+					1 -> "Select channels using another scan list on both sides before saving"
+					2 -> "Select channels using another receive group on both sides before saving"
+					else -> "Switch both sides away from this zone before changing members"
+				}
+				13 -> "The radio’s member list contains gaps and needs to be repaired before editing"
 				else -> "Radio refused the request"
 			}
 			if (cmd in "WP" && u(2) in listOf(2, 5, 6, 9)) editor.value = null
 			if (cmd == 'J' && u(2) in listOf(2, 9)) radioOptions.value = null
+			if (cmd == 'N' || cmd == 'F' && u(2) in listOf(2, 9)) closeList()
 			return true
 		}
 		if (cmd == 'H' || cmd == 'J') {
 			radioOptions.value = if (cmd == 'H') (4 until header).map(::u) else null
 			if (cmd == 'J') note.value = "Saved and verified radio settings"
+			return true
+		}
+		if (cmd == 'T') {
+			if (listEditor.value?.kind == RadioListKind.GROUP) {
+				val group = u(3) or (u(4) shl 8) or (u(5) shl 16)
+				val label = name(8)
+				contactResult.value = RadioListMember(u(6) or (u(7) shl 8), if (label.isBlank()) "TG $group" else label)
+			}
+			return true
+		}
+		if (cmd == 'D' || cmd == 'F') {
+			val kind = RadioListKind.entries.getOrNull(u(3)) ?: return false
+			val id = u(4)
+			val title = name(10).ifBlank { "#${id + 1}" }
+			val revision = (0..3).fold(0) { value, i -> value or (u(5 + i) shl (8 * i)) }
+			val list = RadioList(kind, id, revision, u(9), title)
+			if (list.count > kind.capacity) return false
+			if (cmd == 'D') {
+				listEditor.value = list
+				if (list.count > 0) listPage(list, 0)
+			} else {
+				val entries = if (kind == RadioListKind.ZONE) zones else catalogEntries
+				entries.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { entries[it] = MemoryZone(id, title) }
+				closeList()
+				if (kind == RadioListKind.ZONE && zone.value?.id == id) openZone(MemoryZone(id, title))
+				note.value = "Saved and verified $title"
+			}
+			return true
+		}
+		if (cmd == 'N') {
+			val list = listEditor.value ?: return false
+			val count = u(6)
+			val next = u(7)
+			if (count !in 1..2 || members.size != u(5) || body.size != header + count * 18 ||
+				(next != 255 && (next != members.size + count || next >= list.count)) ||
+				(next == 255 && members.size + count != list.count)) {
+				closeList()
+				note.value = "Radio returned an invalid member list"
+				return true
+			}
+			for (row in 0 until count) {
+				val p = header + row * 18
+				val id = u(p) or (u(p + 1) shl 8)
+				members += RadioListMember(id, name(p + 2).ifBlank { "Memory ${id + 1}" })
+			}
+			if (next != 255) listPage(list, next)
 			return true
 		}
 		if (cmd in "MEWIP") {
@@ -231,7 +393,7 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 		}
 		val count = u(header - 1)
 		val rowSize = when {
-			cmd == 'Z' -> 17
+			cmd == 'Z' || cmd == 'Y' -> 17
 			body.size == header + count * 28 -> 28
 			else -> 24
 		}
@@ -243,20 +405,26 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 		}
 		for (row in 0 until count) {
 			val p = header + row * rowSize
-			if (cmd == 'Z') {
+			if (cmd == 'Z' || cmd == 'Y') {
 				val id = u(p)
-				zones += MemoryZone(id, name(p + 1).ifBlank { "Zone ${id + 1}" })
+				val entries = if (cmd == 'Y') catalogEntries else zones
+				entries += MemoryZone(id, name(p + 1).ifBlank { if (cmd == 'Y') "Scan list ${id + 1}" else "Zone ${id + 1}" })
 			} else {
 				val slot = u(p)
 				val rx = (0..3).fold(0L) { hz, i -> hz or (u(p + 4 + i).toLong() shl (i * 8)) }
 				val mode = u(p + 3)
 				val contact = if (rowSize == 28 && mode != 0) contact(p + 24) else null
-				channels += MemoryChannel(slot, u(p + 1) or (u(p + 2) shl 8), mode, rx,
+				val entries = if (candidateZone.value != null) candidates else channels
+				entries += MemoryChannel(slot, u(p + 1) or (u(p + 2) shl 8), mode, rx,
 					name(p + 8).ifBlank { "Channel ${slot + 1}" }, contact)
 			}
 		}
 		if (next != 255) {
-			if (cmd == 'Z') request('Z', next) else request('C', u(3), next)
+			when (cmd) {
+				'Z' -> request(cmd, next)
+				'Y' -> request(cmd, u(3), next)
+				else -> request('C', u(3), next)
+			}
 		}
 		return true
 	}
