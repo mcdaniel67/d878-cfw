@@ -29,7 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
-import androidx.compose.material.icons.rounded.BluetoothSearching
+import androidx.compose.material.icons.automirrored.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -43,6 +43,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,7 +62,7 @@ import com.ni7o.d878.AppState.Conn
 import kotlinx.coroutines.delay
 import java.util.Locale
 
-private fun mhz(f10: Long) = String.format(Locale.US, "%.4f", f10 / 100000.0)
+internal fun mhzLabel(f10: Long) = String.format(Locale.US, if (f10 % 10 == 0L) "%.4f" else "%.5f", f10 / 100000.0)
 
 @Composable
 private fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
@@ -83,7 +84,7 @@ fun ConnectionPill(app: AppState) {
 	val label = when {
 		app.demo.value -> "Demo radio"
 		c == Conn.UNLOCKED -> "Connected"
-		noAnswer -> "No answer · TNC Mode on?"
+		noAnswer -> "Radio not answering"
 		c == Conn.READY && keySet -> "Unlocking…"
 		c == Conn.READY -> "Locked · add code"
 		c == Conn.CONNECTING -> "Connecting…"
@@ -159,19 +160,18 @@ fun RadioScreen(app: AppState, goSettings: () -> Unit, goMemories: () -> Unit) {
 					Column {
 						Text(name.ifBlank { "VFO" }, style = MaterialTheme.typography.displaySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
 						Row(verticalAlignment = Alignment.Bottom) {
-							Text(mhz(rx), style = Digits, fontSize = 40.sp, color = if (st.txOn) Palette.tx else Palette.text)
+							Text(mhzLabel(rx), style = Digits, fontSize = 40.sp, color = if (st.txOn) Palette.tx else Palette.text)
 							Text(" MHz", color = Palette.dim, modifier = Modifier.padding(bottom = 8.dp))
 						}
 					}
 				}
 				val shift = st.txMain - st.rxMain
 				if (shift != 0L) {
-					Text(
-						(if (shift > 0) "+" else "−") + String.format(Locale.US, "%.3f", kotlin.math.abs(shift) / 100000.0) + " MHz offset",
-						color = Palette.dim, fontSize = 13.sp,
-					)
+					Text("TX ${mhzLabel(st.txMain)} MHz", color = Palette.dim, fontSize = 13.sp)
 				}
-				SMeter(st.rssi, app.rssiFloor.value)
+				if (st.rssi == 0xFF) {
+					Text("Signal level unavailable", color = Palette.dim, style = MaterialTheme.typography.bodySmall)
+				} else SMeter(st.rssi, app.rssiFloor.value)
 				app.rssiDiag.value?.let { d ->
 					// raw firmware numbers, until the meter is calibrated against real signals
 					Text(
@@ -186,7 +186,7 @@ fun RadioScreen(app: AppState, goSettings: () -> Unit, goMemories: () -> Unit) {
 					) {
 						Text("SUB  " + st.nameSub.ifBlank { "VFO" }, color = Palette.dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
 							modifier = Modifier.weight(1f))
-						Text(mhz(st.rxSub), style = Digits, color = Palette.dim)
+						Text(mhzLabel(st.rxSub), style = Digits, color = Palette.dim)
 					}
 				}
 			}
@@ -218,14 +218,21 @@ fun RadioScreen(app: AppState, goSettings: () -> Unit, goMemories: () -> Unit) {
 
 @Composable
 fun AprsScreen(app: AppState) {
-	var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-	LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
 	if (app.stations.isEmpty()) {
+		val status = app.status.value
+		val message = when {
+			app.conn.value != Conn.UNLOCKED -> "Connect your radio to receive APRS packets."
+			status == null -> "Waiting for radio status."
+			!status.tncOn -> "Turn on TNC Mode to receive APRS packets in the app."
+			else -> "Listening on ${mhzLabel(status.rxMain)} MHz"
+		}
 		Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-			Text("Listening on 144.390…\nStations show up here as the radio hears them.", color = Palette.dim)
+			Text(message, color = Palette.dim)
 		}
 		return
 	}
+	val now = remember { mutableLongStateOf(System.currentTimeMillis()) }
+	LaunchedEffect(Unit) { while (true) { delay(1000); now.longValue = System.currentTimeMillis() } }
 	LazyColumn(
 		Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
 		verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -235,7 +242,8 @@ fun AprsScreen(app: AppState) {
 				modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
 		}
 		items(app.stations, key = { it.call }) { st ->
-			val fresh = now - st.last.time < 4000
+			val fresh by remember(st.last.time) { derivedStateOf { now.longValue - st.last.time < 4000 } }
+			val age by remember(st.last.time) { derivedStateOf { ago(now.longValue - st.last.time) } }
 			val glow by animateColorAsState(if (fresh) Palette.rx else Palette.line, label = "g")
 			Row(
 				Modifier.animateItem().fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Palette.surface)
@@ -249,7 +257,7 @@ fun AprsScreen(app: AppState) {
 				Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
 					Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
 						Text(st.call, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-						Text(ago(now - st.last.time), color = if (fresh) Palette.rx else Palette.dim, fontSize = 12.sp)
+						Text(age, color = if (fresh) Palette.rx else Palette.dim, fontSize = 12.sp)
 					}
 					val comment = st.pos?.comment ?: com.ni7o.d878.Aprs.cleanText(st.last.text)
 					if (comment.isNotBlank()) {
@@ -285,7 +293,7 @@ fun SettingsScreen(app: AppState, scan: () -> Unit) {
 		Panel {
 			Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
 				Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-					Icon(Icons.Rounded.BluetoothSearching, null, tint = Palette.rx)
+					Icon(Icons.AutoMirrored.Rounded.BluetoothSearching, null, tint = Palette.rx)
 					Text("Radio", style = MaterialTheme.typography.titleLarge)
 				}
 				Text(app.detail.value, color = Palette.dim)

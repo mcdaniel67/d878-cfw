@@ -10,11 +10,15 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -39,6 +43,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -51,9 +56,11 @@ import kotlin.math.sin
 /** RX / TX / idle chip; RX pulses, TX glows. */
 @Composable
 fun ActivityChip(tx: Boolean, rx: Boolean) {
-	val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
-		0.55f, 1f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "a",
-	)
+	val pulse = if (tx || rx) {
+		rememberInfiniteTransition(label = "pulse").animateFloat(
+			0.55f, 1f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "a",
+		).value
+	} else 1f
 	val (label, color) = when {
 		tx -> "TX" to Palette.tx
 		rx -> "RX" to Palette.rx
@@ -65,7 +72,7 @@ fun ActivityChip(tx: Boolean, rx: Boolean) {
 		verticalAlignment = Alignment.CenterVertically,
 		horizontalArrangement = Arrangement.spacedBy(8.dp),
 	) {
-		Box(Modifier.size(8.dp).scale(if (tx || rx) pulse else 1f).clip(CircleShape).background(color))
+		Box(Modifier.size(8.dp).scale(pulse).clip(CircleShape).background(color))
 		Text(label, color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
 	}
 }
@@ -158,23 +165,14 @@ fun TuningKnob(onStep: (Int) -> Unit, size: Dp = 168.dp, detentDeg: Float = 24f)
 @Composable
 fun RadioKey(label: String, modifier: Modifier = Modifier, accent: Color = Palette.text, onClick: () -> Unit) {
 	val haptic = LocalHapticFeedback.current
-	val pressed = remember { mutableFloatStateOf(1f) }
-	val s by animateFloatAsState(pressed.floatValue, spring(dampingRatio = 0.4f, stiffness = 800f), label = "p")
+	val interaction = remember { MutableInteractionSource() }
+	val pressed by interaction.collectIsPressedAsState()
+	val s by animateFloatAsState(if (pressed) 0.9f else 1f, spring(dampingRatio = 0.4f, stiffness = 800f), label = "p")
 	Box(
-		modifier.scale(s).clip(RoundedCornerShape(16.dp)).background(Palette.surfaceHi)
-			.pointerInput(Unit) {
-				awaitPointerEventScope {
-					while (true) {
-						awaitPointerEvent().changes.firstOrNull()?.let { ch ->
-							if (ch.pressed && !ch.previousPressed) { pressed.floatValue = 0.9f }
-							if (!ch.pressed && ch.previousPressed) {
-								pressed.floatValue = 1f
-								haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-								onClick()
-							}
-						}
-					}
-				}
+		modifier.defaultMinSize(minHeight = 48.dp).scale(s).clip(RoundedCornerShape(16.dp)).background(Palette.surfaceHi)
+			.clickable(interactionSource = interaction, indication = null, role = Role.Button) {
+				haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+				onClick()
 			}
 			.padding(vertical = 14.dp),
 		contentAlignment = Alignment.Center,

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Settings
@@ -103,7 +104,8 @@ class MainActivity : ComponentActivity() {
 								indicatorColor = Palette.rx.copy(alpha = 0.15f),
 								unselectedIconColor = Palette.dim, unselectedTextColor = Palette.dim,
 							)
-							NavigationBarItem(tab == 0 || tab == 4, { tab = 0 }, { Icon(Icons.Rounded.Radio, null) }, label = { Text("Radio") }, colors = c)
+							NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Rounded.Radio, null) }, label = { Text("Radio") }, colors = c)
+							NavigationBarItem(tab == 4, { tab = 4 }, { Icon(Icons.AutoMirrored.Rounded.List, null) }, label = { Text("Memories") }, colors = c)
 							NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Rounded.Map, null) }, label = { Text("Map") }, colors = c)
 							NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Rounded.SettingsInputAntenna, null) }, label = { Text("APRS") }, colors = c)
 							NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Rounded.Settings, null) }, label = { Text("Settings") }, colors = c)

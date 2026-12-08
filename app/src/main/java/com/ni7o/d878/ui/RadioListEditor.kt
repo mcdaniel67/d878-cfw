@@ -3,13 +3,23 @@ package com.ni7o.d878.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -24,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ni7o.d878.MemoryDirectory
 import com.ni7o.d878.RadioList
@@ -35,7 +46,7 @@ import com.ni7o.d878.RadioListMember
 internal fun RadioListEditor(directory: MemoryDirectory, list: RadioList) {
     val loaded = directory.members.size == list.count
     val draft = remember(list, loaded) { mutableStateListOf<RadioListMember>().apply { if (loaded) addAll(directory.members) } }
-    val edits = remember(list) { mutableStateListOf<RadioListChange>() }
+    val edits = remember(list) { mutableStateListOf<DraftListEdit>() }
     var name by remember(list) { mutableStateOf(list.name) }
     var rename by remember(list) { mutableStateOf(false) }
     var review by remember(list) { mutableStateOf(false) }
@@ -48,74 +59,91 @@ internal fun RadioListEditor(directory: MemoryDirectory, list: RadioList) {
 
     fun move(position: Int, destination: Int) {
         if (!editable || destination !in draft.indices) return
-        draft.add(destination, draft.removeAt(position))
-        edits += RadioListChange(3, position, destination)
+        val member = draft.removeAt(position)
+        draft.add(destination, member)
+        edits += DraftListEdit(RadioListChange(3, position, destination), "Move ${member.name} to position ${destination + 1}")
     }
 
-    AlertDialog(
-        onDismissRequest = { if (!busy) directory.closeList() },
-        title = { Text(if (review) "Review changes" else list.name) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (!review && loaded) {
-                    Row {
-                        TextButton(enabled = rename && !busy, onClick = { rename = false }) { Text("Members") }
-                        TextButton(enabled = !rename && !busy, onClick = { rename = true }) { Text("Rename") }
+    val listLabel = when (list.kind) {
+        RadioListKind.ZONE -> "Zone"
+        RadioListKind.SCAN -> "Scan list"
+        RadioListKind.GROUP -> "Receive group"
+    }
+    ProgrammingEditor(
+        title = if (review) "Review changes" else list.name,
+        subtitle = if (review) list.name else listLabel,
+        reviewing = review, enabled = changed, busy = busy, note = directory.note.value,
+        onClose = directory::closeList, onEdit = { review = false },
+        onConfirm = {
+            when {
+                !review -> review = true
+                rename -> directory.renameList(name)
+                else -> directory.saveMembers(edits.map { it.change })
+            }
+        },
+    ) {
+        if (!review && loaded) {
+            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !rename, enabled = !busy, onClick = { rename = false }, label = { Text("Members") })
+                FilterChip(selected = rename, enabled = !busy, onClick = { rename = true }, label = { Text("Rename") })
+            }
+        }
+        if (loaded && rename) {
+            if (review) Text("${list.name} → $name", Modifier.padding(top = 16.dp))
+            else OutlinedTextField(name, { name = it.take(16) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                label = { Text("Name") }, singleLine = true)
+        } else if (loaded) {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                val number = draft.size
+                val unit = if (number == 1) "member" else "members"
+                Text("$number $unit", Modifier.weight(1f), color = Palette.dim, style = MaterialTheme.typography.labelLarge)
+                if (!review) {
+                    if (edits.isNotEmpty()) TextButton(enabled = !busy, onClick = {
+                        edits.clear()
+                        draft.clear()
+                        draft.addAll(directory.members)
+                    }) { Text("Reset") }
+                    TextButton(enabled = editable && draft.size < limit, onClick = { pickMember = true }) {
+                        Text("Add member")
                     }
                 }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (loaded && rename) {
-                    if (review) Text("Rename ${list.name} to $name")
-                    else OutlinedTextField(name, { name = it.take(16) }, label = { Text("Name") }, singleLine = true)
-                } else if (loaded) {
-                    Text("${draft.size} members")
-                    if (!review) {
-                        Row {
-                            TextButton(enabled = editable && draft.size < limit, onClick = { pickMember = true }) {
-                                Text("Add member")
-                            }
-                            if (edits.isNotEmpty()) TextButton(enabled = !busy, onClick = {
-                                edits.clear()
-                                draft.clear()
-                                draft.addAll(directory.members)
-                            }) { Text("Reset") }
+            }
+            if (!review && edits.size == 12) Text("Review and save this batch to continue editing.",
+                color = Palette.amber, style = MaterialTheme.typography.bodySmall)
+            if (review) {
+                LazyColumn(contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(edits) { edit ->
+                        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = Palette.surface) {
+                            Text(edit.description, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
                         }
-                        if (edits.size == 12) Text("Review and save this batch to continue editing.")
                     }
-                    LazyColumn(Modifier.heightIn(max = 310.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        itemsIndexed(draft) { index, member ->
-                            Column {
-                                Text(member.name, style = MaterialTheme.typography.titleSmall)
-                                if (!review) Row {
-                                    TextButton(enabled = editable && index > 0, onClick = { move(index, index - 1) }) { Text("Up") }
-                                    TextButton(enabled = editable && index < draft.lastIndex, onClick = { move(index, index + 1) }) { Text("Down") }
-                                    TextButton(enabled = editable && (list.kind != RadioListKind.ZONE || draft.size > 1), onClick = {
-                                        edits += RadioListChange(2, index, member.id)
-                                        draft.removeAt(index)
-                                    }) { Text("Remove") }
+                }
+            } else {
+                LazyColumn(contentPadding = PaddingValues(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    itemsIndexed(draft) { index, member ->
+                        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = Palette.surface) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(member.name, Modifier.weight(1f).padding(start = 14.dp, top = 8.dp, bottom = 8.dp),
+                                    style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                IconButton(enabled = editable && index > 0, onClick = { move(index, index - 1) }) {
+                                    Icon(Icons.Rounded.KeyboardArrowUp, "Move ${member.name} up")
+                                }
+                                IconButton(enabled = editable && index < draft.lastIndex, onClick = { move(index, index + 1) }) {
+                                    Icon(Icons.Rounded.KeyboardArrowDown, "Move ${member.name} down")
+                                }
+                                IconButton(enabled = editable && (list.kind != RadioListKind.ZONE || draft.size > 1), onClick = {
+                                    edits += DraftListEdit(RadioListChange(2, index, member.id), "Remove ${member.name}")
+                                    draft.removeAt(index)
+                                }) {
+                                    Icon(Icons.Rounded.RemoveCircleOutline, "Remove ${member.name}")
                                 }
                             }
                         }
                     }
                 }
-                directory.note.value?.let { Text(it, color = Palette.dim) }
             }
-        },
-        confirmButton = {
-            TextButton(enabled = !busy && changed, onClick = {
-                when {
-                    !review -> review = true
-                    rename -> directory.renameList(name)
-                    else -> directory.saveMembers(edits)
-                }
-            }) { Text(if (review) "Write to radio" else "Review changes") }
-        },
-        dismissButton = {
-            TextButton(enabled = !busy, onClick = { if (review) review = false else directory.closeList() }) {
-                Text(if (review) "Edit" else "Cancel")
-            }
-        },
-    )
+        }
+    }
 
     if (pickMember) {
         val alreadyAdded = draft.map { it.id }.toSet()
@@ -125,7 +153,7 @@ internal fun RadioListEditor(directory: MemoryDirectory, list: RadioList) {
             directory.contactResult.value = null
         }
         val select: (RadioListMember) -> Unit = { member ->
-            edits += RadioListChange(1, draft.size, member.id)
+            edits += DraftListEdit(RadioListChange(1, draft.size, member.id), "Add ${member.name}")
             draft += member
             close()
         }
@@ -133,6 +161,8 @@ internal fun RadioListEditor(directory: MemoryDirectory, list: RadioList) {
         else ListMemberPicker(directory, alreadyAdded, close, select)
     }
 }
+
+private data class DraftListEdit(val change: RadioListChange, val description: String)
 
 @Composable
 private fun GroupContactPicker(directory: MemoryDirectory, alreadyAdded: Set<Int>, close: () -> Unit, select: (RadioListMember) -> Unit) {

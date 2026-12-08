@@ -7,7 +7,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
@@ -29,6 +28,8 @@ private val scheme = darkColorScheme(
 	primary = Palette.rx,
 	onPrimary = Color(0xFF00201B),
 	secondary = Palette.amber,
+	secondaryContainer = Palette.rxDim,
+	onSecondaryContainer = Palette.text,
 	background = Palette.bg,
 	onBackground = Palette.text,
 	surface = Palette.surface,
@@ -37,6 +38,7 @@ private val scheme = darkColorScheme(
 	onSurfaceVariant = Palette.dim,
 	surfaceContainer = Palette.surface,
 	outline = Palette.line,
+	outlineVariant = Palette.line,
 	error = Palette.tx,
 )
 
