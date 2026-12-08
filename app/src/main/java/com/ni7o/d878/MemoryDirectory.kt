@@ -7,7 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 data class MemoryZone(val id: Int, val name: String)
 data class MemoryContact(val number: Int, val type: Int, val colorCode: Int, val timeSlot: Int)
 data class MemoryChannel(val slot: Int, val id: Int, val mode: Int, val rx: Long, val name: String, val contact: MemoryContact? = null)
-data class MemoryEdit(val channel: MemoryChannel, val revision: Long, val contact: MemoryContact)
+data class MemorySettings(val tx: Long, val power: Int, val receiveOnly: Boolean)
+data class MemoryEdit(val channel: MemoryChannel, val revision: Long, val contact: MemoryContact, val settings: MemorySettings? = null)
 
 /** One request at a time over the radio's authenticated remote channel. */
 class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime, private val send: (ByteArray) -> Unit) {
@@ -17,16 +18,19 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 	val loading = mutableStateOf(false)
 	val note = mutableStateOf<String?>(null)
 	val editor = mutableStateOf<MemoryEdit?>(null)
+	val radioOptions = mutableStateOf<List<Int>?>(null)
 
 	private data class Request(val bytes: ByteArray, val sentAt: Long)
 	private var pending: Request? = null
-	val writing get() = pending?.bytes?.get(1) == 'W'.code.toByte()
+	private var optionsTag = 0
+	val writing get() = pending?.bytes?.get(1)?.toInt()?.toChar()?.let { it in "WPJ" } == true
 
 	fun reset() {
 		pending = null
 		loading.value = false
 		note.value = null
 		editor.value = null
+		radioOptions.value = null
 		zone.value = null
 		zones.clear()
 		channels.clear()
@@ -61,15 +65,34 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 		request('M', current.id, channel.slot, channel.id and 0xff, channel.id ushr 8)
 	}
 
-	fun edit(channel: MemoryChannel) {
+	fun edit(channel: MemoryChannel, bluetoothEditor: Boolean = false) {
 		val current = zone.value ?: return
-		if (pending != null || channel.mode != 1 || channel !in channels) return
+		if (pending != null || (!bluetoothEditor && channel.mode != 1) || channel !in channels) return
 		note.value = null
-		request('E', current.id, channel.slot, channel.id and 0xff, channel.id ushr 8)
+		request(if (bluetoothEditor) 'I' else 'E', current.id, channel.slot, channel.id and 0xff, channel.id ushr 8)
 	}
 
 	fun closeEditor() {
 		if (!writing) editor.value = null
+	}
+
+	fun openRadioOptions() {
+		if (pending != null) return
+		note.value = null
+		request('H', ++optionsTag)
+	}
+
+	fun closeRadioOptions() {
+		if (!writing) radioOptions.value = null
+	}
+
+	fun saveRadioOptions(values: List<Int>) {
+		val previous = radioOptions.value ?: return
+		if (pending != null || values.size != previous.size || values.any { it !in 0..255 }) return
+		val mask = values.indices.fold(0) { bits, i -> if (values[i] == previous[i]) bits else bits or (1 shl i) }
+		if (mask == 0) return
+		note.value = null
+		request('J', *(listOf(++optionsTag, mask) + previous + values).toIntArray())
 	}
 
 	fun saveEdit(cc: Int, ts: Int, group: Int) {
@@ -84,8 +107,39 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 			cc, ts - 1, group, group ushr 8, group ushr 16)
 	}
 
+	fun saveBluetoothEdit(name: String, rx: Long, tx: Long, power: Int, receiveOnly: Boolean, cc: Int, ts: Int, group: Int) {
+		val zone = zone.value ?: return
+		val edit = editor.value ?: return
+		val old = edit.settings ?: return
+		val selected = edit.channel
+		if (pending != null || rx !in 1..99_999_999L || tx !in 1..99_999_999L || power !in 0..3 ||
+			cc !in 0..15 || ts !in 1..2 || group !in 0..0xffffff) return
+		val rename = name != selected.name
+		if (rename && (name.isBlank() || name.length > 16 || name.any { it !in ' '..'~' })) return
+		var mask = if (rename) 1 else 0
+		if (rx != selected.rx || tx != old.tx) mask = mask or 2
+		if (power != old.power || receiveOnly != old.receiveOnly) mask = mask or 4
+		if (selected.mode != 0 && (cc != edit.contact.colorCode || ts != edit.contact.timeSlot ||
+				(group != 0 && (group != edit.contact.number || edit.contact.type != 1)))) mask = mask or 8
+		if (mask == 0) return
+		val bytes = java.nio.ByteBuffer.allocate(41).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+		bytes.put('R'.code.toByte()).put('P'.code.toByte())
+		bytes.put(zone.id.toByte()).put(selected.slot.toByte()).putShort(selected.id.toShort())
+		bytes.putInt(edit.revision.toInt()).put(mask.toByte())
+		bytes.put(if (rename) name.encodeToByteArray().copyOf(16) else ByteArray(16))
+		bytes.putInt(rx.toInt()).putInt(tx.toInt()).put((power or if (receiveOnly) 4 else 0).toByte())
+		bytes.put(cc.toByte()).put((ts - 1).toByte())
+		val newGroup = group.takeUnless { edit.contact.type == 1 && it == edit.contact.number } ?: 0
+		repeat(3) { bytes.put((newGroup ushr (8 * it)).toByte()) }
+		note.value = null
+		request(bytes.array())
+	}
+
 	private fun request(cmd: Char, vararg fields: Int) {
-		val bytes = byteArrayOf('R'.code.toByte(), cmd.code.toByte()) + fields.map { it.toByte() }.toByteArray()
+		request(byteArrayOf('R'.code.toByte(), cmd.code.toByte()) + fields.map { it.toByte() }.toByteArray())
+	}
+
+	private fun request(bytes: ByteArray) {
 		pending = Request(bytes, now())
 		loading.value = true
 		send(bytes)
@@ -97,7 +151,10 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 		val wasWriting = writing
 		pending = null
 		loading.value = false
-		if (wasWriting) editor.value = null
+		if (wasWriting) {
+			editor.value = null
+			radioOptions.value = null
+		}
 		note.value = when {
 			wasWriting -> "Write result unknown · reload the memory before trying again"
 			request.bytes[1] == 'M'.code.toByte() -> "Selection result unknown · check the radio"
@@ -109,8 +166,8 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 		val req = pending?.bytes ?: return false
 		if (body.size < 3 || body[1] != req[1]) return false
 		val cmd = req[1].toInt().toChar()
-		val header = when (cmd) { 'Z' -> 6; 'E', 'W' -> 15; else -> 7 }
-		val echo = if (cmd == 'W') 4 else req.size - 2
+		val header = when (cmd) { 'Z' -> 6; 'E', 'W' -> 15; 'I', 'P' -> 41; 'H', 'J' -> 12; else -> 7 }
+		val echo = when (cmd) { 'W', 'P' -> 4; 'H', 'J' -> 1; else -> req.size - 2 }
 		if (body.size < header || !req.copyOfRange(2, 2 + echo).contentEquals(body.copyOfRange(3, 3 + echo))) return false
 		pending = null
 		loading.value = false
@@ -125,33 +182,48 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 		if (u(2) != 0) {
 			note.value = when (u(2)) {
 				1 -> "Radio busy · return it to standby and try again"
-				2 -> "Saved memories changed · reload the list"
+				2 -> if (cmd == 'J') "Radio settings changed · reopen the editor" else "Saved memories changed · reload the list"
 				3 -> "Switch the radio to memory mode first"
 				4 -> "Turn off TNC Mode to change memories"
 				5 -> "Select a saved DMR memory to edit it"
 				6 -> "Select this memory on the main side before editing"
 				7 -> "Radio rejected the proposed settings"
 				8 -> "That talkgroup isn’t saved in the radio’s contacts"
-				9 -> "Radio couldn’t verify the write · reload the memory"
+				9 -> "Radio couldn’t verify the write · reopen the editor"
 				10 -> "Select a different memory on the sub side before writing"
+				11 -> "Those frequencies are outside this radio’s configured band plan"
 				else -> "Radio refused the request"
 			}
-			if (cmd == 'W' && u(2) in listOf(2, 5, 6, 9)) editor.value = null
+			if (cmd in "WP" && u(2) in listOf(2, 5, 6, 9)) editor.value = null
+			if (cmd == 'J' && u(2) in listOf(2, 9)) radioOptions.value = null
 			return true
 		}
-		if (cmd in "MEW") {
+		if (cmd == 'H' || cmd == 'J') {
+			radioOptions.value = if (cmd == 'H') (4 until header).map(::u) else null
+			if (cmd == 'J') note.value = "Saved and verified radio settings"
+			return true
+		}
+		if (cmd in "MEWIP") {
 			val i = channels.indexOfFirst { it.slot == u(4) && it.id == (u(5) or (u(6) shl 8)) }
 			val selection = channels.getOrNull(i)
 			when {
 				cmd == 'M' -> note.value = "Radio selected ${selection?.name ?: "the memory"}"
 				selection != null -> {
-					val actual = contact(11)
-					val rev = (0..3).fold(0L) { value, j -> value or (u(7 + j).toLong() shl (j * 8)) }
-					channels[i] = selection.copy(contact = actual)
-					if (cmd == 'E') editor.value = MemoryEdit(channels[i], rev, actual)
+					fun word(i: Int) = (0..3).fold(0L) { value, j -> value or (u(i + j).toLong() shl (j * 8)) }
+					val full = cmd in "IP"
+					val actual = contact(if (full) 37 else 11)
+					val rev = word(7)
+					val settings = if (full) MemorySettings(word(31), u(35) and 3, u(35) and 4 != 0) else null
+					val savedName = if (full) name(11).ifBlank { selection.name } else selection.name
+					channels.indices.filter { channels[it].id == selection.id }.forEach { index ->
+						channels[index] = channels[index].copy(name = savedName,
+							rx = if (full) word(27) else selection.rx, mode = if (full) u(36) else selection.mode,
+							contact = actual.takeIf { !full || u(36) != 0 })
+					}
+					if (cmd in "EI") editor.value = MemoryEdit(channels[i], rev, actual, settings)
 					else {
 						editor.value = null
-						note.value = "Saved and verified ${selection.name}"
+						note.value = "Saved and verified $savedName"
 					}
 				}
 			}

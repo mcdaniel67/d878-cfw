@@ -57,18 +57,14 @@ unmodified official V4.00 release (it checks the SHA-256). Your radio keeps its 
 - **Program a saved DMR memory.** With v9 firmware, select a DMR memory and review a change to its
   color code, time slot, or transmit talkgroup in the app. The radio reads back the saved record
   before reporting success.
-- **USB programming.** Open **Radio → Program radio via USB** and connect the powered-on AT-D878
-  to the phone with its programming cable and a USB host adapter. Read the codeplug from the
-  radio, or open a 128 MiB logical USB NAND backup made with the kitchen's `tools/radio.py dump`.
-  This uses the radio's programming mode and works independently of the Bluetooth remote.
-  Edit existing FM and DMR memories, zone membership, scan lists, receive groups, contact names,
-  radio IDs, and display, audio, and startup settings. Duplicate a memory or list to create a new
-  record, then edit the copy and add it where needed.
-
-  **Review and write changes** checks the radio identity and the current codeplug before writing.
-  After the radio restarts, choose **Verify write** to read back the changes. The phone keeps the
-  original bytes from the most recent write so **Restore previous values** can undo that batch.
-  The recovery copy covers the blocks in that write.
+- **Bluetooth memory editor.** With v10 firmware and TNC Mode off, open **Radio → Browse memories**
+  and tap **Edit** beside a saved FM or DMR memory. Change its label, receive or transmit frequency,
+  power, receive-only setting, or the v9 DMR fields. A write uses the radio's configured band plan
+  and reads the stored record back before reporting success. Editing a memory in another zone keeps
+  the handheld on its current channel.
+- **Bluetooth radio settings.** With v10 firmware, **Browse memories → Edit radio settings** stages
+  changes to the handheld's display, brightness, backlight, key and startup tones, automatic key
+  lock, auto power off, and transmit timeout.
 - **Any BLE KISS client.** The APRS side is plain KISS on service `FFE1` (write `FFE3`, notify `FFE2`),
   so other apps can use it too. Keep each write under 100 bytes.
 - **Scan stays put.** Stopping a channel scan keeps the channel that had activity (the `scanstay` mod).

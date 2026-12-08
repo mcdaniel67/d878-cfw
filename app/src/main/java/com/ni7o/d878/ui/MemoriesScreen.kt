@@ -9,9 +9,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -49,11 +52,11 @@ fun MemoriesScreen(app: AppState, backToRadio: () -> Unit) {
 		verticalArrangement = Arrangement.spacedBy(10.dp),
 	) {
 		Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-			TextButton(onClick = { if (zone == null) backToRadio() else directory.closeZone() }) {
+			TextButton(enabled = !directory.writing, onClick = { if (zone == null) backToRadio() else directory.closeZone() }) {
 				Text(if (zone == null) "Radio" else "Zones")
 			}
 			Text(zone?.name ?: "Memories", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-			if (supported) TextButton(onClick = { if (zone == null) directory.loadZones() else directory.openZone(zone) }) {
+			if (supported) TextButton(enabled = !directory.loading.value, onClick = { if (zone == null) directory.loadZones() else directory.openZone(zone) }) {
 				Text("Reload")
 			}
 		}
@@ -67,7 +70,15 @@ fun MemoriesScreen(app: AppState, backToRadio: () -> Unit) {
 		)
 		if (directory.loading.value) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.rx)
 		directory.note.value?.let { Text(it, color = Palette.dim) }
-		if (status.memoryProgramming && !status.tncOn && zone?.id == status.memoryZone) {
+		if (status.bluetoothMemoryEditor && status.tncOn) {
+			Text("Turn off TNC Mode on the radio to save Bluetooth edits.", color = Palette.dim)
+		}
+		if (status.bluetoothMemoryEditor && !status.tncOn && zone == null) {
+			TextButton(onClick = directory::openRadioOptions, enabled = !directory.loading.value) {
+				Text("Edit radio settings")
+			}
+		}
+		if (status.memoryProgramming && !status.bluetoothMemoryEditor && !status.tncOn && zone?.id == status.memoryZone) {
 			val active = directory.channels.firstOrNull { it.slot == status.memorySlot && it.mode == 1 }
 			if (active != null) TextButton(onClick = { directory.edit(active) }, enabled = !directory.loading.value) {
 				Text("Edit selected DMR memory")
@@ -84,16 +95,93 @@ fun MemoriesScreen(app: AppState, backToRadio: () -> Unit) {
 				}, key = { it.slot }) { channel ->
 					val active = status.memoryZone == zone.id && status.memorySlot == channel.slot
 					val description = channelDetails(channel) + if (active) " · On radio" else ""
-					MemoryRow(channel.name, description, enabled = !directory.loading.value) { directory.select(channel) }
+					MemoryRow(channel.name, description, enabled = !directory.loading.value,
+						edit = if (status.bluetoothMemoryEditor && !status.tncOn) {
+							{ directory.edit(channel, bluetoothEditor = true) }
+						} else null,
+					) { directory.select(channel) }
 				}
 			}
 		}
 	}
 	if (supported && editor != null) MemoryEditor(directory, editor)
+	if (supported) directory.radioOptions.value?.let { RadioOptionsEditor(directory, it) }
+}
+
+private val radioOptionChoices = listOf(
+	"Key tone" to listOf("Off", "On"),
+	"Memory display" to listOf("Name", "Frequency"),
+	"Automatic key lock" to listOf("Off", "On"),
+	"Auto power off" to listOf("Off", "10 min", "30 min", "60 min", "120 min"),
+	"Transmit timeout" to (listOf("Off") + (1..8).map { "${it * 30} s" }),
+	"Display brightness" to (1..5).map { "Level $it" },
+	"Backlight time" to listOf("Always on", "5 s", "10 s", "15 s", "20 s", "25 s", "30 s",
+		"1 min", "2 min", "3 min", "4 min", "5 min", "15 min", "30 min", "45 min", "60 min"),
+	"Startup tone" to listOf("Off", "On"),
+)
+
+@Composable
+private fun RadioOptionsEditor(directory: MemoryDirectory, original: List<Int>) {
+	var draft by rememberSaveable(original) { mutableStateOf(ArrayList(original)) }
+	var selected by rememberSaveable(original) { mutableStateOf<Int?>(null) }
+	var review by rememberSaveable(original) { mutableStateOf(false) }
+	val busy = directory.loading.value
+	AlertDialog(
+		onDismissRequest = { if (!busy) directory.closeRadioOptions() },
+		title = { Text(if (review) "Review radio settings" else "Radio settings") },
+		text = {
+			Column(Modifier.verticalScroll(rememberScrollState())) {
+				for ((index, item) in radioOptionChoices.withIndex()) {
+					val description = item.second.getOrNull(draft[index]) ?: "Stored value ${draft[index]}"
+					if (review) {
+						if (draft[index] != original[index]) Text("${item.first} → $description", Modifier.padding(vertical = 6.dp))
+					} else {
+						TextButton(onClick = { selected = index }, enabled = !busy) { Text("${item.first} · $description") }
+					}
+				}
+				if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+				directory.note.value?.let { Text(it, color = Palette.dim) }
+			}
+		},
+		confirmButton = {
+			TextButton(enabled = !busy && draft != original, onClick = {
+				if (review) directory.saveRadioOptions(draft) else review = true
+			}) { Text(if (review) "Write to radio" else "Review changes") }
+		},
+		dismissButton = {
+			TextButton(enabled = !busy, onClick = { if (review) review = false else directory.closeRadioOptions() }) {
+				Text(if (review) "Edit" else "Cancel")
+			}
+		},
+	)
+	selected?.let { index ->
+		val (name, labels) = radioOptionChoices[index]
+		AlertDialog(
+			onDismissRequest = { selected = null },
+			title = { Text(name) },
+			text = {
+				Column(Modifier.verticalScroll(rememberScrollState())) {
+					for ((value, label) in labels.withIndex()) {
+						TextButton(onClick = {
+							draft = ArrayList(draft).apply { this[index] = value }
+							selected = null
+						}) { Text(label) }
+					}
+				}
+			},
+			confirmButton = { TextButton(onClick = { selected = null }) { Text("Cancel") } },
+		)
+	}
 }
 
 @Composable
 private fun MemoryEditor(directory: MemoryDirectory, edit: MemoryEdit) {
+	val settings = edit.settings
+	var name by rememberSaveable(edit.revision) { mutableStateOf(edit.channel.name) }
+	var rxText by rememberSaveable(edit.revision) { mutableStateOf(editableFrequency(edit.channel.rx)) }
+	var txText by rememberSaveable(edit.revision) { mutableStateOf(settings?.let { editableFrequency(it.tx) }.orEmpty()) }
+	var power by rememberSaveable(edit.revision) { mutableStateOf(settings?.power ?: 0) }
+	var receiveOnly by rememberSaveable(edit.revision) { mutableStateOf(settings?.receiveOnly ?: false) }
 	var ccText by rememberSaveable(edit.revision) { mutableStateOf(edit.contact.colorCode.toString()) }
 	var tsText by rememberSaveable(edit.revision) { mutableStateOf(edit.contact.timeSlot.toString()) }
 	var groupText by rememberSaveable(edit.revision) { mutableStateOf("") }
@@ -101,11 +189,20 @@ private fun MemoryEditor(directory: MemoryDirectory, edit: MemoryEdit) {
 	val cc = ccText.toIntOrNull()
 	val ts = tsText.toIntOrNull()
 	val group = if (groupText.isBlank()) 0 else groupText.toIntOrNull()?.takeIf { it in 1..0xffffff }
-	val changed = cc != edit.contact.colorCode || ts != edit.contact.timeSlot ||
-		(group != 0 && (edit.contact.type != 1 || group != edit.contact.number))
-	val valid = cc != null && cc in 0..15 && (ts == 1 || ts == 2) && group != null && changed
+	val dmr = edit.channel.mode != 0
+	val changedDmr = dmr && (cc != edit.contact.colorCode || ts != edit.contact.timeSlot ||
+		(group != 0 && (edit.contact.type != 1 || group != edit.contact.number)))
+	val rx = parseFrequency(rxText)
+	val tx = parseFrequency(txText)
+	val changedName = settings != null && name != edit.channel.name
+	val changedRadio = settings != null && (rx != edit.channel.rx || tx != settings.tx ||
+		power != settings.power || receiveOnly != settings.receiveOnly)
+	val valid = cc != null && cc in 0..15 && (ts == 1 || ts == 2) && group != null &&
+		(settings == null || (rx != null && tx != null && (!changedName || (name.isNotBlank() && name.all { it in ' '..'~' })))) &&
+		(changedDmr || changedName || changedRadio)
 	val operation = directory.loading.value
 	val numberKeyboard = KeyboardOptions(keyboardType = KeyboardType.Number)
+	val decimalKeyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal)
 	val currentContact = when (edit.contact.type) {
 		0 -> "Private ${edit.contact.number}"
 		1 -> "TG ${edit.contact.number}"
@@ -116,22 +213,41 @@ private fun MemoryEditor(directory: MemoryDirectory, edit: MemoryEdit) {
 		onDismissRequest = { if (!operation) directory.closeEditor() },
 		title = { Text(if (review) "Review radio changes" else "Edit ${edit.channel.name}") },
 		text = {
-			Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+			Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
 				Text(edit.channel.name, style = MaterialTheme.typography.titleMedium)
 				if (review) {
-					if (cc != edit.contact.colorCode) Text("Color code ${edit.contact.colorCode} → $cc")
-					if (ts != edit.contact.timeSlot) Text("Time slot ${edit.contact.timeSlot} → $ts")
-					if (group != null && group != 0) Text("$currentContact → TG $group")
+					if (changedName) Text("Name → $name")
+					if (settings != null && rx != edit.channel.rx) Text("Receive → $rxText MHz")
+					if (settings != null && tx != settings.tx) Text("Transmit → $txText MHz")
+					if (settings != null && power != settings.power) Text("Power → ${powerLevels[power]}")
+					if (settings != null && receiveOnly != settings.receiveOnly) Text(if (receiveOnly) "Receive only" else "Transmit enabled")
+					if (dmr && cc != edit.contact.colorCode) Text("Color code ${edit.contact.colorCode} → $cc")
+					if (dmr && ts != edit.contact.timeSlot) Text("Time slot ${edit.contact.timeSlot} → $ts")
+					if (dmr && group != null && group != 0) Text("$currentContact → TG $group")
 					if (operation) LinearProgressIndicator(Modifier.fillMaxWidth())
 				} else {
-					Text(currentContact, color = Palette.dim)
-					OutlinedTextField(ccText, { ccText = it.filter(Char::isDigit).take(2) }, singleLine = true,
-						keyboardOptions = numberKeyboard, label = { Text("Color code (0–15)") })
-					OutlinedTextField(tsText, { tsText = it.filter(Char::isDigit).take(1) }, singleLine = true,
-						keyboardOptions = numberKeyboard, label = { Text("Time slot (1 or 2)") })
-					OutlinedTextField(groupText, { groupText = it.filter(Char::isDigit).take(8) }, singleLine = true,
-						keyboardOptions = numberKeyboard, label = { Text("New talkgroup · optional") },
-						supportingText = { Text("Choose a talkgroup already saved in the radio.") })
+					if (settings != null) {
+						OutlinedTextField(name, { name = it.take(16) }, singleLine = true, label = { Text("Memory name") })
+						OutlinedTextField(rxText, { rxText = it.take(10) }, singleLine = true, keyboardOptions = decimalKeyboard,
+							label = { Text("Receive frequency (MHz)") })
+						OutlinedTextField(txText, { txText = it.take(10) }, singleLine = true, keyboardOptions = decimalKeyboard,
+							label = { Text("Transmit frequency (MHz)") })
+						TextButton(onClick = { power = (power + 1) % powerLevels.size }) { Text("Power · ${powerLevels[power]}") }
+						Row(verticalAlignment = Alignment.CenterVertically) {
+							Checkbox(receiveOnly, { receiveOnly = it })
+							Text("Receive only")
+						}
+					}
+					if (dmr) {
+						Text(currentContact, color = Palette.dim)
+						OutlinedTextField(ccText, { ccText = it.filter(Char::isDigit).take(2) }, singleLine = true,
+							keyboardOptions = numberKeyboard, label = { Text("Color code (0–15)") })
+						OutlinedTextField(tsText, { tsText = it.filter(Char::isDigit).take(1) }, singleLine = true,
+							keyboardOptions = numberKeyboard, label = { Text("Time slot (1 or 2)") })
+						OutlinedTextField(groupText, { groupText = it.filter(Char::isDigit).take(8) }, singleLine = true,
+							keyboardOptions = numberKeyboard, label = { Text("New talkgroup · optional") },
+							supportingText = { Text("Choose a talkgroup already saved in the radio.") })
+					}
 				}
 				directory.note.value?.let { Text(it, color = Palette.dim) }
 			}
@@ -139,7 +255,10 @@ private fun MemoryEditor(directory: MemoryDirectory, edit: MemoryEdit) {
 		confirmButton = {
 			TextButton(enabled = valid && !operation, onClick = {
 				if (!review) review = true
-				else if (cc != null && ts != null && group != null) directory.saveEdit(cc, ts, group)
+				else if (cc != null && ts != null && group != null) {
+					if (settings == null) directory.saveEdit(cc, ts, group)
+					else if (rx != null && tx != null) directory.saveBluetoothEdit(name, rx, tx, power, receiveOnly, cc, ts, group)
+				}
 			}) { Text(if (review) "Write to radio" else "Review changes") }
 		},
 		dismissButton = {
@@ -149,6 +268,12 @@ private fun MemoryEditor(directory: MemoryDirectory, edit: MemoryEdit) {
 		},
 	)
 }
+
+private val powerLevels = listOf("Low", "Medium", "High", "Turbo")
+private fun editableFrequency(value: Long) = java.math.BigDecimal.valueOf(value, 5).stripTrailingZeros().toPlainString()
+private fun parseFrequency(value: String): Long? = runCatching {
+	value.trim().replace(',', '.').toBigDecimal().movePointRight(5).longValueExact().takeIf { it in 1..99_999_999 }
+}.getOrNull()
 
 private fun frequency(rx: Long) = String.format(Locale.US, "%.4f", rx / 100000.0)
 
@@ -168,15 +293,18 @@ private fun channelDetails(channel: MemoryChannel): String {
 }
 
 @Composable
-private fun MemoryRow(name: String, detail: String?, enabled: Boolean = true, onClick: () -> Unit) {
+private fun MemoryRow(name: String, detail: String?, enabled: Boolean = true, edit: (() -> Unit)? = null, onClick: () -> Unit) {
 	Surface(
 		modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick),
 		color = Palette.surface,
 		shape = MaterialTheme.shapes.medium,
 	) {
-		Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-			Text(name, style = MaterialTheme.typography.titleMedium)
-			detail?.let { Text(it, color = Palette.dim, style = MaterialTheme.typography.bodySmall) }
+		Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+			Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+				Text(name, style = MaterialTheme.typography.titleMedium)
+				detail?.let { Text(it, color = Palette.dim, style = MaterialTheme.typography.bodySmall) }
+			}
+			if (edit != null) TextButton(enabled = enabled, onClick = edit) { Text("Edit") }
 		}
 	}
 }

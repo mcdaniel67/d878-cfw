@@ -1,7 +1,6 @@
 package com.ni7o.d878
 
 import android.content.Context
-import com.ni7o.d878.programming.ProgrammingState
 import android.location.Location
 import android.os.Handler
 import android.os.Looper
@@ -28,7 +27,6 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 	data class Station(val call: String, val last: Heard, val count: Int, val pos: Aprs.Position?)
 
 	private val prefs = context.getSharedPreferences("d878", Context.MODE_PRIVATE)
-	internal val programming = ProgrammingState.get(context)
 	private val link = RadioLink(context, this)
 	private val main = Handler(Looper.getMainLooper())
 
@@ -187,7 +185,6 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 	}
 
 	fun connect(address: String) {
-		if (programming.busy.value) return
 		cancelBeacon("Connection changed · beacon result unknown")
 		memories.reset()
 		status.value = null
@@ -305,7 +302,7 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 			}
 			'S' -> RadioStatus.parse(b, 2)?.let { lastReplyAt = System.currentTimeMillis(); onStatus(it) }
 			'B' -> onBeaconReceipt(b)
-			'Z', 'C', 'M', 'E', 'W' -> if (memories.onReply(b)) lastReplyAt = System.currentTimeMillis()
+			'Z', 'C', 'M', 'E', 'W', 'I', 'P', 'H', 'J' -> if (memories.onReply(b)) lastReplyAt = System.currentTimeMillis()
 		}
 	}
 
