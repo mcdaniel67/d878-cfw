@@ -103,7 +103,7 @@ fun MemoriesScreen(app: AppState, backToRadio: () -> Unit) {
         }
     }
 
-    BackHandler(enabled = zone != null || catalog != null) { if (!directory.writing) back() }
+    BackHandler { if (!directory.writing) back() }
     LaunchedEffect(session.supported) {
         if (session.supported && directory.zones.isEmpty() && !directory.loading.value) directory.loadZones()
     }
