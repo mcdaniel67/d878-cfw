@@ -3,6 +3,7 @@ package com.ni7o.d878.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,10 +20,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -51,9 +55,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ni7o.d878.AppState
+import com.ni7o.d878.FmMemoryPreset
 import com.ni7o.d878.MemoryChannel
 import com.ni7o.d878.MemoryDirectory
 import com.ni7o.d878.MemoryEdit
+import com.ni7o.d878.MemoryOperation
 import com.ni7o.d878.RadioListKind
 import java.util.Locale
 
@@ -62,6 +68,7 @@ private data class MemorySession(
     val editing: Boolean,
     val legacyEditing: Boolean,
     val catalogues: Boolean,
+    val lifecycle: Boolean,
     val tncOn: Boolean,
     val zone: Int?,
     val slot: Int?,
@@ -78,6 +85,7 @@ fun MemoriesScreen(app: AppState, backToRadio: () -> Unit) {
                 status?.bluetoothMemoryEditor == true,
                 status?.memoryProgramming == true && !status.bluetoothMemoryEditor,
                 status?.bluetoothListEditor == true,
+                status?.bluetoothMemoryLifecycle == true,
                 status?.tncOn == true,
                 status?.memoryZone, status?.memorySlot,
             )
@@ -121,6 +129,8 @@ fun MemoriesScreen(app: AppState, backToRadio: () -> Unit) {
         if (term.isEmpty()) entries else entries.filter { it.name.contains(term, ignoreCase = true) }
     }
     val canEdit = session.editing && !session.tncOn
+    val canManage = canEdit && session.lifecycle
+    var showNearby by remember(zone?.id, session.supported) { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -131,6 +141,26 @@ fun MemoriesScreen(app: AppState, backToRadio: () -> Unit) {
             }
             Text(listTitle, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (session.supported && canManage && zone != null) {
+                var addMenu by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(enabled = !busy, onClick = { addMenu = true }) { Icon(Icons.Rounded.Add, "Add memory") }
+                    DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+                        DropdownMenuItem(text = { Text("Nearby repeaters") }, onClick = {
+                            addMenu = false
+                            showNearby = true
+                        })
+                        DropdownMenuItem(text = { Text("New FM memory") }, onClick = {
+                            addMenu = false
+                            directory.newMemory(repeater = false)
+                        })
+                        DropdownMenuItem(text = { Text("New FM repeater") }, onClick = {
+                            addMenu = false
+                            directory.newMemory(repeater = true)
+                        })
+                    }
+                }
+            }
             if (session.supported) {
                 IconButton(enabled = !busy, onClick = reload) { Icon(Icons.Rounded.Refresh, "Reload") }
             }
@@ -220,7 +250,21 @@ fun MemoriesScreen(app: AppState, backToRadio: () -> Unit) {
             }
         }
     }
-    directory.editor.value?.let { MemoryEditor(directory, it) }
+    if (showNearby && canManage) {
+        NearbyRepeaters(app.me.value, close = { showNearby = false }) { preset ->
+            showNearby = false
+            directory.newMemory(repeater = preset.rx != preset.tx, preset = preset)
+        }
+    }
+    directory.editor.value?.let { MemoryEditor(directory, it, canManage) }
+    directory.operation.value?.let { operation ->
+        val destination = zone ?: return@let
+        when (operation) {
+            is MemoryOperation.Create -> NewFmEditor(directory, destination.name, operation.repeater, operation.preset)
+            is MemoryOperation.Clone -> CloneMemoryEditor(directory, destination.name, operation.source.channel.name)
+            is MemoryOperation.Delete -> DeleteMemoryDialog(directory, operation.source.channel.name)
+        }
+    }
     directory.radioOptions.value?.let { RadioOptionsEditor(directory, it) }
     directory.listEditor.value?.let { RadioListEditor(directory, it) }
 }
@@ -287,7 +331,7 @@ private fun RadioOptionsEditor(directory: MemoryDirectory, original: List<Int>) 
 }
 
 @Composable
-private fun MemoryEditor(directory: MemoryDirectory, edit: MemoryEdit) {
+private fun MemoryEditor(directory: MemoryDirectory, edit: MemoryEdit, canManage: Boolean) {
     val settings = edit.settings
     var name by rememberSaveable(edit.revision) { mutableStateOf(edit.channel.name) }
     var rxText by rememberSaveable(edit.revision) { mutableStateOf(editableFrequency(edit.channel.rx)) }
@@ -403,12 +447,145 @@ private fun MemoryEditor(directory: MemoryDirectory, edit: MemoryEdit) {
                             else "Current contact · $currentContact. Enter a saved group ID to change it."
                         ) })
                 }
+                if (canManage && settings != null) {
+                    HorizontalDivider(color = Palette.line)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(enabled = !busy, onClick = { directory.duplicateOrDelete(delete = false) }) {
+                            Text("Clone saved memory")
+                        }
+                        TextButton(enabled = !busy, onClick = { directory.duplicateOrDelete(delete = true) }) {
+                            Text("Delete memory", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 private data class EditSummary(val label: String, val before: String, val after: String)
+
+@Composable
+private fun NewFmEditor(directory: MemoryDirectory, zone: String, repeater: Boolean, preset: FmMemoryPreset?) {
+    var name by rememberSaveable { mutableStateOf(preset?.name.orEmpty()) }
+    var rxText by rememberSaveable { mutableStateOf(preset?.let { editableFrequency(it.rx) }.orEmpty()) }
+    var offsetText by rememberSaveable {
+        mutableStateOf(preset?.let { editableFrequency(kotlin.math.abs(it.tx - it.rx)) }.orEmpty())
+    }
+    var plus by rememberSaveable { mutableStateOf(preset != null && preset.tx > preset.rx) }
+    var toneText by rememberSaveable {
+        mutableStateOf(preset?.tone?.takeIf { it > 0 }?.let { "${it / 10}.${it % 10}" }.orEmpty())
+    }
+    var power by rememberSaveable { mutableStateOf(0) }
+    var receiveOnly by rememberSaveable { mutableStateOf(false) }
+    var wide by rememberSaveable { mutableStateOf(true) }
+    var review by rememberSaveable { mutableStateOf(false) }
+    val rx = parseFrequency(rxText)
+    val offset = if (repeater) parseFrequency(offsetText) else 0L
+    val tx = if (rx != null && offset != null) rx + (if (plus) offset else -offset) else null
+    val tone = if (toneText.isBlank()) 0 else toneText.trim().replace(',', '.').toBigDecimalOrNull()?.let {
+        runCatching { it.movePointRight(1).intValueExact() }.getOrNull()?.takeIf { value -> value in 670..2541 }
+    }
+    val title = if (repeater) "New FM repeater" else "New FM memory"
+    val decimal = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+    ProgrammingEditor(
+        title = if (review) name.trim() else title, subtitle = zone, reviewing = review,
+        enabled = name.isNotBlank() && name.all { it in ' '..'~' } && rx != null && tx != null &&
+            tx in 1..99_999_999L && tone != null,
+        busy = directory.loading.value, note = directory.note.value,
+        onClose = directory::closeOperation, onEdit = { review = false },
+        onConfirm = {
+            if (!review) review = true
+            else if (rx != null && tx != null && tone != null) {
+                directory.createFm(name.trim(), rx, tx, power, receiveOnly, wide, tone)
+            }
+        },
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (review && rx != null && tx != null) {
+                Text("Receive ${frequency(rx)} MHz")
+                Text(if (receiveOnly) "Receive only" else "Transmit ${frequency(tx)} MHz · ${powerLevels[power]}")
+                Text(if (wide) "Wide FM · 25 kHz" else "Narrow FM · 12.5 kHz")
+                if (tone != null && tone > 0 && !receiveOnly) Text("Transmit CTCSS ${tone / 10}.${tone % 10} Hz")
+            } else {
+                OutlinedTextField(name, { name = it.take(16) }, Modifier.fillMaxWidth(),
+                    singleLine = true, label = { Text("Memory name") })
+                OutlinedTextField(rxText, { rxText = it.take(10) }, Modifier.fillMaxWidth(),
+                    singleLine = true, keyboardOptions = decimal, label = { Text("Receive (MHz)") })
+                if (repeater) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(offsetText, { offsetText = it.take(10) }, Modifier.weight(1f),
+                            singleLine = true, keyboardOptions = decimal, label = { Text("Offset (MHz)") })
+                        FilterChip(selected = !plus, onClick = { plus = false }, label = { Text("−") })
+                        FilterChip(selected = plus, onClick = { plus = true }, label = { Text("+") })
+                    }
+                    if (tx != null && tx > 0) Text("Transmit ${frequency(tx)} MHz", color = Palette.dim)
+                }
+                OutlinedTextField(toneText, { toneText = it.take(5) }, Modifier.fillMaxWidth(),
+                    singleLine = true, keyboardOptions = decimal, label = { Text("Transmit CTCSS (Hz)") },
+                    supportingText = { Text(if (tone == null) "Enter a tone from 67.0 to 254.1 Hz" else "Optional") })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = wide, onClick = { wide = true }, label = { Text("Wide FM") })
+                    FilterChip(selected = !wide, onClick = { wide = false }, label = { Text("Narrow FM") })
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Receive only", Modifier.weight(1f))
+                    Switch(checked = receiveOnly, onCheckedChange = { receiveOnly = it })
+                }
+                if (!receiveOnly) {
+                    Text("Power", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for ((i, label) in powerLevels.withIndex()) {
+                            FilterChip(selected = power == i, onClick = { power = i }, label = { Text(label) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CloneMemoryEditor(directory: MemoryDirectory, zone: String, source: String) {
+    var name by rememberSaveable { mutableStateOf(source.filter { it in ' '..'~' }.take(11) + " Copy") }
+    var review by rememberSaveable { mutableStateOf(false) }
+    ProgrammingEditor(
+        title = if (review) name.trim() else "Clone memory", subtitle = zone, reviewing = review,
+        enabled = name.isNotBlank() && name.all { it in ' '..'~' },
+        busy = directory.loading.value, note = directory.note.value,
+        onClose = directory::closeOperation, onEdit = { review = false },
+        onConfirm = { if (review) directory.cloneOrDeleteMemory(name.trim()) else review = true },
+    ) {
+        Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Copy the saved settings from $source into $zone.")
+            if (!review) OutlinedTextField(name, { name = it.take(16) }, Modifier.fillMaxWidth(),
+                singleLine = true, label = { Text("New memory name") })
+        }
+    }
+}
+
+@Composable
+private fun DeleteMemoryDialog(directory: MemoryDirectory, name: String) {
+    val busy = directory.loading.value
+    AlertDialog(
+        title = { Text("Delete $name?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("This removes the saved memory from the radio.")
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                directory.note.value?.let { Text(it, color = Palette.amber) }
+            }
+        },
+        onDismissRequest = directory::closeOperation,
+        dismissButton = { TextButton(onClick = directory::closeOperation, enabled = !busy) { Text("Cancel") } },
+        confirmButton = {
+            TextButton(onClick = { directory.cloneOrDeleteMemory() }, enabled = !busy) {
+                Text("Delete memory", color = MaterialTheme.colorScheme.error)
+            }
+        },
+    )
+}
 
 private val powerLevels = listOf("Low", "Medium", "High", "Turbo")
 private fun editableFrequency(value: Long) = java.math.BigDecimal.valueOf(value, 5).stripTrailingZeros().toPlainString()

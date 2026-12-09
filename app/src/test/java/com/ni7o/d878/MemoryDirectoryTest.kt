@@ -24,6 +24,41 @@ class MemoryDirectoryTest {
 		assertFalse(RadioStatus.parse(status, 2)!!.bluetoothListEditor)
 		status[57] = 5
 		assertTrue(RadioStatus.parse(status, 2)!!.bluetoothListEditor)
+		assertFalse(RadioStatus.parse(status, 2)!!.bluetoothMemoryLifecycle)
+		assertTrue(RadioStatus.parse(status + byteArrayOf(1), 2)!!.bluetoothMemoryLifecycle)
+	}
+
+	@Test
+	fun createsAnFmRepeaterAndRefreshesAfterAcknowledgmentOrUnknownResult() {
+		val sent = mutableListOf<ByteArray>()
+		val directory = MemoryDirectory(now = { 0 }, send = { sent.add(it) })
+		val zone = MemoryZone(7, "Trip")
+		val empty = byteArrayOf(114, 67, 0, 7, 0, -1, 0)
+		directory.openZone(zone)
+		assertTrue(directory.onReply(empty))
+		directory.newMemory(repeater = true)
+		directory.createFm("Pass", 14694000, 14634000, 0, false, true, 1000)
+		val packet = ByteBuffer.wrap(sent.last()).order(ByteOrder.LITTLE_ENDIAN)
+		assertArrayEquals(byteArrayOf(82, 85, 7, 1, 0) + label("Pass"), packet.array().copyOf(21))
+		assertEquals(14694000, packet.getInt(21))
+		assertEquals(14634000, packet.getInt(25))
+		assertEquals(8.toByte(), packet.get(29))
+		assertEquals(1000.toShort(), packet.getShort(30))
+		assertFalse(directory.onReply(byteArrayOf(114, 85, 0, 7, 0, 0, 45, 0)))
+		assertTrue(directory.writing)
+		assertTrue(directory.onReply(byteArrayOf(114, 85, 0, 7, 1, 0, 45, 0)))
+		assertEquals("Saved and verified the new memory", directory.note.value)
+		assertArrayEquals(byteArrayOf(82, 67, 7, 0), sent.last())
+		assertEquals(null, directory.operation.value)
+		assertTrue(directory.onReply(empty))
+
+		directory.newMemory(repeater = true)
+		directory.createFm("Ridge", 14694000, 14634000, 0, false, true, 1000)
+		directory.expire(30_100)
+		assertArrayEquals(byteArrayOf(82, 67, 7, 0), sent.last())
+		assertTrue(directory.note.value!!.startsWith("Write result unknown"))
+		assertFalse(directory.writing)
+		assertFalse(directory.onReply(byteArrayOf(114, 85, 0, 7, 2, 0, 46, 0)))
 	}
 
 	@Test

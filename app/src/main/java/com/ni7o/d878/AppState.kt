@@ -302,8 +302,7 @@ class AppState private constructor(private val context: Context) : RadioLink.Lis
 			}
 			'S' -> RadioStatus.parse(b, 2)?.let { lastReplyAt = System.currentTimeMillis(); onStatus(it) }
 			'B' -> onBeaconReceipt(b)
-			'Z', 'C', 'M', 'E', 'W', 'I', 'P', 'H', 'J', 'D', 'F', 'N', 'Y', 'T' ->
-				if (memories.onReply(b)) lastReplyAt = System.currentTimeMillis()
+			else -> if (memories.onReply(b)) lastReplyAt = System.currentTimeMillis()
 		}
 	}
 

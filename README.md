@@ -69,6 +69,12 @@ unmodified official V4.00 release (it checks the SHA-256). Your radio keeps its 
   **Receive groups** from the memory browser. Rename an existing list or stage member additions,
   removals, and moves. Pick memories from saved zones or find a receive-group member by its
   saved talkgroup number. Review the batch before writing and checking it on the radio.
+- **New memories and nearby FM repeaters.** With v12 firmware and app v1.6, open a zone and tap **+**
+  to create a simplex channel or a repeater with an offset and transmit CTCSS. **Nearby repeaters**
+  loads compatible FM results from the installed RepeaterBook app and fills in the editor. It works
+  offline when RepeaterBook has downloaded that area and your Connect subscription is active.
+  Open a saved memory’s editor to clone it or delete it. Deletion requires an inactive zone with
+  another member and a channel with no other zone, scan-list or APRS references.
 - **Any BLE KISS client.** The APRS side is plain KISS on service `FFE1` (write `FFE3`, notify `FFE2`),
   so other apps can use it too. Keep each write under 100 bytes.
 - **Scan stays put.** Stopping a channel scan keeps the channel that had activity (the `scanstay` mod).

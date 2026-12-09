@@ -10,6 +10,7 @@ data class RadioStatus(
 	val memoryProgramming: Boolean = false,
 	val bluetoothMemoryEditor: Boolean = false,
 	val bluetoothListEditor: Boolean = false,
+	val bluetoothMemoryLifecycle: Boolean = false,
 ) {
 	companion object {
 		private fun u32(b: ByteArray, o: Int): Long =
@@ -33,6 +34,7 @@ data class RadioStatus(
 				b.getOrNull(o + 55)?.toInt()?.let { it in 3..5 } == true,
 				b.getOrNull(o + 55)?.toInt()?.let { it in 4..5 } == true,
 				b.getOrNull(o + 55)?.toInt() == 5,
+				b.getOrNull(o + 55)?.toInt() == 5 && (b.getOrNull(o + 58)?.toInt() ?: 0) and 1 != 0,
 			)
 		}
 	}

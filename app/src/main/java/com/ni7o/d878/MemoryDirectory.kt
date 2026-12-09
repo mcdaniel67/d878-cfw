@@ -3,12 +3,19 @@ package com.ni7o.d878
 import android.os.SystemClock
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 data class MemoryZone(val id: Int, val name: String)
 data class MemoryContact(val number: Int, val type: Int, val colorCode: Int, val timeSlot: Int)
 data class MemoryChannel(val slot: Int, val id: Int, val mode: Int, val rx: Long, val name: String, val contact: MemoryContact? = null)
 data class MemorySettings(val tx: Long, val power: Int, val receiveOnly: Boolean)
 data class MemoryEdit(val channel: MemoryChannel, val revision: Long, val contact: MemoryContact, val settings: MemorySettings? = null)
+sealed interface MemoryOperation {
+	data class Create(val repeater: Boolean, val preset: FmMemoryPreset? = null) : MemoryOperation
+	data class Clone(val source: MemoryEdit) : MemoryOperation
+	data class Delete(val source: MemoryEdit) : MemoryOperation
+}
 enum class RadioListKind(val label: String, val capacity: Int) {
 	ZONE("Zones", 250), SCAN("Scan lists", 50), GROUP("Receive groups", 64)
 }
@@ -24,6 +31,7 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 	val loading = mutableStateOf(false)
 	val note = mutableStateOf<String?>(null)
 	val editor = mutableStateOf<MemoryEdit?>(null)
+	val operation = mutableStateOf<MemoryOperation?>(null)
 	val radioOptions = mutableStateOf<List<Int>?>(null)
 	val listCatalog = mutableStateOf<RadioListKind?>(null)
 	val catalogEntries = mutableStateListOf<MemoryZone>()
@@ -36,13 +44,15 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 	private data class Request(val bytes: ByteArray, val sentAt: Long)
 	private var pending: Request? = null
 	private var optionsTag = 0
-	val writing get() = pending?.bytes?.get(1)?.toInt()?.toChar()?.let { it in "WPJF" } == true
+	private var lifecycleTag = 0
+	val writing get() = pending?.bytes?.get(1)?.toInt()?.toChar()?.let { it in "WPJFU" } == true
 
 	fun reset() {
 		pending = null
 		loading.value = false
 		note.value = null
 		editor.value = null
+		operation.value = null
 		radioOptions.value = null
 		listCatalog.value = null
 		catalogEntries.clear()
@@ -62,6 +72,7 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 		channels.clear()
 		note.value = null
 		editor.value = null
+		operation.value = null
 		request('C', selected.id, 0)
 	}
 
@@ -72,6 +83,7 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 		channels.clear()
 		note.value = null
 		editor.value = null
+		operation.value = null
 	}
 
 	fun loadCatalog(kind: RadioListKind) {
@@ -170,6 +182,64 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 		if (!writing) editor.value = null
 	}
 
+	fun newMemory(repeater: Boolean, preset: FmMemoryPreset? = null) {
+		if (pending != null || zone.value == null) return
+		note.value = null
+		operation.value = MemoryOperation.Create(repeater, preset)
+	}
+
+	fun duplicateOrDelete(delete: Boolean) {
+		val original = editor.value ?: return
+		if (pending != null || original.settings == null) return
+		editor.value = null
+		note.value = null
+		operation.value = if (delete) MemoryOperation.Delete(original) else MemoryOperation.Clone(original)
+	}
+
+	fun closeOperation() {
+		if (!writing) {
+			operation.value = null
+			note.value = null
+		}
+	}
+
+	private fun lifecyclePacket(size: Int, zone: MemoryZone, kind: Int): ByteBuffer =
+		ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN)
+			.put('R'.code.toByte()).put('U'.code.toByte()).put(zone.id.toByte())
+			.put((++lifecycleTag).toByte()).put(kind.toByte())
+
+	fun createFm(name: String, rx: Long, tx: Long, power: Int, receiveOnly: Boolean, wide: Boolean, tone: Int) {
+		val current = zone.value ?: return
+		if (pending != null || operation.value !is MemoryOperation.Create || !validName(name) ||
+			rx !in 1..99_999_999L || tx !in 1..99_999_999L || power !in 0..3 ||
+			(tone != 0 && tone !in 670..2541)) return
+		val flags = power or (if (receiveOnly) 4 else 0) or (if (wide) 8 else 0)
+		val packet = lifecyclePacket(32, current, 0).put(name.encodeToByteArray().copyOf(16))
+			.putInt(rx.toInt()).putInt(tx.toInt()).put(flags.toByte()).putShort(tone.toShort())
+		note.value = null
+		request(packet.array())
+	}
+
+	fun cloneOrDeleteMemory(name: String = "") {
+		val current = zone.value ?: return
+		if (pending != null) return
+		val action = operation.value
+		val edit = when (action) {
+			is MemoryOperation.Clone -> action.source
+			is MemoryOperation.Delete -> action.source
+			else -> return
+		}
+		val clone = action is MemoryOperation.Clone
+		if (edit.channel !in channels || clone && !validName(name)) return
+		val packet = lifecyclePacket(if (clone) 28 else 12, current, if (clone) 1 else 2)
+			.put(edit.channel.slot.toByte()).putShort(edit.channel.id.toShort()).putInt(edit.revision.toInt())
+		if (clone) packet.put(name.encodeToByteArray().copyOf(16))
+		note.value = null
+		request(packet.array())
+	}
+
+	private fun validName(name: String) = name.isNotBlank() && name.length <= 16 && name.all { it in ' '..'~' }
+
 	fun openRadioOptions() {
 		if (pending != null) return
 		note.value = null
@@ -249,6 +319,11 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 			editor.value = null
 			radioOptions.value = null
 		}
+		if (request.bytes[1] == 'U'.code.toByte()) {
+			zone.value?.let(::openZone)
+			note.value = "Write result unknown · check the refreshed zone before trying again"
+			return
+		}
 		if (request.bytes[1].toInt().toChar() in "DNF") closeList()
 		note.value = when {
 			wasWriting -> "Write result unknown · reload the memory before trying again"
@@ -269,9 +344,10 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 			'D', 'F' -> 26
 			'N' -> 12
 			'T' -> 24
+			'U' -> 8
 			else -> 7
 		}
-		val echo = when (cmd) { 'W', 'P' -> 4; 'H', 'J' -> 1; 'F' -> 2; 'N' -> 3; else -> req.size - 2 }
+		val echo = when (cmd) { 'W', 'P' -> 4; 'H', 'J' -> 1; 'F', 'U' -> 2; 'N' -> 3; else -> req.size - 2 }
 		if (body.size < header || !req.copyOfRange(2, 2 + echo).contentEquals(body.copyOfRange(3, 3 + echo))) return false
 		if (cmd == 'N' && !req.copyOfRange(5, 9).contentEquals(body.copyOfRange(8, 12))) return false
 		pending = null
@@ -284,6 +360,18 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 				(flags shr 5) and 3, flags and 15, 1 + ((flags shr 4) and 1))
 		}
 		fun name(i: Int) = String(body, i, 16, Charsets.ISO_8859_1).substringBefore('\u0000').trim()
+		if (cmd == 'U' && (u(2) in listOf(0, 2, 9))) {
+			zone.value?.let(::openZone)
+			note.value = when {
+				u(2) == 2 -> "Radio data changed · select the memory again"
+				u(2) == 9 || u(5) >= 250 || (u(6) or (u(7) shl 8)) >= 4000 ->
+					"Radio couldn’t verify the write · check the refreshed zone"
+				req[4].toInt() == 2 -> "Deleted the memory"
+				req[4].toInt() == 1 -> "Saved and verified the copy"
+				else -> "Saved and verified the new memory"
+			}
+			return true
+		}
 		if (u(2) != 0) {
 			note.value = when (u(2)) {
 				1 -> "Radio busy · return it to standby and try again"
@@ -301,12 +389,15 @@ class MemoryDirectory(private val now: () -> Long = SystemClock::elapsedRealtime
 				9 -> "Radio couldn’t verify the write · reopen the editor"
 				10 -> "Select a different memory on the sub side before writing"
 				11 -> "Those frequencies are outside this radio’s configured band plan"
-				12 -> when (u(3)) {
+				12 -> when (if (cmd == 'U') 0 else u(3)) {
 					1 -> "Select channels using another scan list on both sides before saving"
 					2 -> "Select channels using another receive group on both sides before saving"
 					else -> "Switch both sides away from this zone before changing members"
 				}
 				13 -> "The radio’s member list contains gaps and needs to be repaired before editing"
+				14 -> "The zone or radio is full"
+				15 -> "This channel ID is still used in a zone, scan list, or APRS settings"
+				16 -> "Add another memory to this zone before deleting its last one"
 				else -> "Radio refused the request"
 			}
 			if (cmd in "WP" && u(2) in listOf(2, 5, 6, 9)) editor.value = null
