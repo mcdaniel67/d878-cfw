@@ -13,7 +13,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 kitchen=${KITCHEN:-$here/../anytone878_kitchen}
 py="$kitchen/.venv/bin/python"
-optional=(knobmenu scanstay tnc)        # order matters: it's the build's link order and its name
+optional=(knobmenu scanstay scope tnc)  # order matters: it's the build's link order and its name
 
 cd "$kitchen"
 for model in uv uvii; do

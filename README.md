@@ -1,32 +1,24 @@
 # D878 CFW
 
-## Human Description
+Bluetooth memory programming, APRS, and an optional handheld waterfall for the AnyTone AT-D878UV / AT-D878UVII.
 
-Here's a basic web installer to add some "nice to haves" to the Anytone 878. I've directly tested in on my UVII+ and it's worked pretty well. Scanning is just a simple quality of life patch and the APRS app is the cool part.
+[Open the web flasher](https://mcdaniel67.github.io/d878-cfw/#flash-radio) · [Download D878 Remote v1.6](https://mcdaniel67.github.io/d878-cfw/d878-remote.apk) · [Watch the full demo](https://mcdaniel67.github.io/d878-cfw/#demos)
 
-It's a clean, modern android app which pairs directly with your radio (keyed to your firmware!) to enable APRS. When the radio is in TNC mode, your phone can automatically reconnect and interact with the 878 totally wirelessly with bluetooth.
+D878 Remote can browse, create, clone, edit and delete saved memories over Bluetooth. It also shows APRS
+stations on a map and can beacon from the phone’s GPS through the radio. The [firmware mods](https://github.com/mcdaniel67/anytone878_kitchen/tree/work)
+add the Bluetooth programming link, KISS TNC, waterfall, and scan and knob improvements. The web flasher
+builds a patched image from your own official V4.00 firmware.
 
-I'd like to build some more advanced functionality, including porting the waterfall (UVII's memory needs optimization) and other setting management. For now, this is a nice start.
+## Demos
 
-## Agentic Readme
+| Nearby repeater | Manual FM repeater | Clone and delete |
+| --- | --- | --- |
+| <img src="site/demo/nearby-repeater.gif" width="210" alt="A sample repeater fills in the form, then the radio verifies the real Bluetooth write"> | <img src="site/demo/manual-repeater.gif" width="210" alt="Entering an FM repeater by hand and saving it over Bluetooth"> | <img src="site/demo/clone-and-delete.gif" width="210" alt="Cloning and deleting saved radio memories through the Android app"> |
+| Sample data, live Bluetooth write | Works without a subscription | Live on the AT-D878UVII Plus |
 
-Bluetooth APRS and a phone remote for the AnyTone AT-D878UV / AT-D878UVII.
-
-The D878's APRS/Bluetooth board can talk BLE, but stock firmware only uses it for headsets and a PTT
-button. D878 CFW is two pieces that fix that:
-
-- **Firmware mods** (built from [anytone878_kitchen](https://github.com/madcamel/anytone878_kitchen); these mods
-  are on [this fork's `work` branch](https://github.com/mcdaniel67/anytone878_kitchen/tree/work) until upstreamed)
-  that turn the board's BLE link into a KISS TNC and a small remote-control channel, plus two small
-  quality-of-life fixes (scan stays put, knob scrolls menus).
-- **An Android app, D878 Remote,** that uses it: a live APRS map and station list, beaconing from the phone's GPS,
-  and the radio's channel, frequency, S-meter, knob and keys on your phone.
-
-<p align="center">
-  <img src="site/img/radio.webp" width="220" alt="Radio screen">
-  <img src="site/img/map.webp" width="220" alt="Map">
-  <img src="site/img/aprs.webp" width="220" alt="Heard list">
-</p>
+The Nearby picker uses the installed RepeaterBook app and an active RepeaterBook Connect subscription in
+the same Android profile. Its demo uses a synthetic entry and a real radio write. The manual editor works
+without RepeaterBook. [RepeaterBook Connect documentation](https://github.com/zbm2/RepeaterBookConnect)
 
 ## Install
 
@@ -36,9 +28,10 @@ button. D878 CFW is two pieces that fix that:
    Brave) on a computer. A stock radio goes through bootloader mode once (power on holding PTT + PF3);
    after that, updates need no buttons. The page shows an 8-character
    **radio code** (like `K7QM-3XRP`): keep it, the app needs it.
-2. **Install the app** (`site/d878-remote.apk`, Android 13+). On the radio, turn on Bluetooth and
-   **TNC Mode** (last row of the main menu). In the app go to Settings → Scan, pick
-   `ELET_AGHF_LE…`, and type the radio code under Settings → Radio code.
+2. **Install D878 Remote** on Android 13 or newer. Turn on Bluetooth on the radio. In the app, open
+   **Settings → Scan**, pick `ELET_AGHF_LE…`, and enter the radio code.
+3. **Choose the radio mode.** Keep **TNC Mode off** for memory programming. Turn **TNC Mode on** for
+   APRS and remote keys. Enable **BLE TX** on the handset to beacon from the app.
 
 The page never serves AnyTone's firmware. It applies patches to the file you supply, which must be the
 unmodified official V4.00 release (it checks the SHA-256). Your radio keeps its stock band plan.
@@ -81,6 +74,8 @@ unmodified official V4.00 release (it checks the SHA-256). Your radio keeps its 
   A scan-list channel that's in no zone can't be kept (memory mode only sits on zone members), so stopping
   on one of those goes back the stock way.
 - **Knob scrolls menus.** The channel knob works the menu and pick lists like Up/Down (the `knobmenu` mod).
+- **Waterfall.** The optional waterfall shows the receiver spectrum on the handheld. Open **Waterfall**
+  from its main menu.
 - **Pick and choose.** The web flasher has a checkbox per feature. `selfflash` (buttonless updates) is
   always in.
 
@@ -102,7 +97,7 @@ key read from `~/.config/d878-cfw/release.properties` (`storeFile`, `storePasswo
 `keyPassword`). Without it, release builds come out unsigned. `tools/make_icon.py` regenerates the icons.
 
 **Patch sets** (`site/patchsets.json`) come from the kitchen (the fork's `work` branch, above), one per
-model and per combination of optional mods (`knobmenu`, `scanstay`, `tnc`; `selfflash` is in all of them),
+model and per combination of optional mods (`knobmenu`, `scanstay`, `scope`, `tnc`; `selfflash` is in all of them),
 so the page's checkboxes pick a build that ran the kitchen's emulation tests as-is. They contain only the
 bytes the mods change or add, with no AnyTone code. With the kitchen checked out next to this repo (or
 `KITCHEN=/path`):
