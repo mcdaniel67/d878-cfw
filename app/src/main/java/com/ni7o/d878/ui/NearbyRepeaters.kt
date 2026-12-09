@@ -60,6 +60,7 @@ internal fun NearbyRepeaters(location: Location?, close: () -> Unit, pick: (FmMe
                 when (val list = result) {
                     null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                     RepeaterBook.Result.MissingApp -> Text("Install the RepeaterBook Android app and activate RepeaterBook Connect.")
+                    RepeaterBook.Result.ConnectRequired -> Text("Activate RepeaterBook Connect in the RepeaterBook app to browse repeaters here.")
                     RepeaterBook.Result.Unavailable -> Text("Open RepeaterBook and check your Connect subscription and downloaded data.")
                     is RepeaterBook.Result.Matches -> {
                         if (list.entries.isEmpty()) Text("No compatible FM results. Check your filters and downloads in RepeaterBook.")

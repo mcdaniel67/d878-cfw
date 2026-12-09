@@ -19,6 +19,7 @@ internal object RepeaterBook {
     sealed interface Result {
         data class Matches(val entries: List<Entry>) : Result
         data object MissingApp : Result
+        data object ConnectRequired : Result
         data object Unavailable : Result
     }
 
@@ -36,15 +37,18 @@ internal object RepeaterBook {
                 if (listOf("RX", "TX", "ServiceTxt").any { columns.getValue(it) < 0 }) {
                     return@use Result.Unavailable
                 }
-                val entries = buildList {
-                    fun value(key: String) = columns.getValue(key).takeIf { it >= 0 }?.let(cursor::getString)
-                    while (size < 100 && cursor.moveToNext()) {
-                        val preset = fmPreset(value("Call"), value("RX"), value("TX"), value("ServiceTxt"),
-                            value("CTCSS"), value("DCS")) ?: continue
-                        val place = listOfNotNull(value("Location")?.takeIf(String::isNotBlank),
-                            value("State")?.takeIf(String::isNotBlank)).joinToString(", ")
-                        add(Entry(preset, place))
+                val entries = mutableListOf<Entry>()
+                fun value(key: String) = columns.getValue(key).takeIf { it >= 0 }?.let(cursor::getString)
+                while (entries.size < 100 && cursor.moveToNext()) {
+                    val call = value("Call")
+                    if (call?.trim()?.equals("RepeaterBook Connect Required", ignoreCase = true) == true) {
+                        return@use Result.ConnectRequired
                     }
+                    val preset = fmPreset(call, value("RX"), value("TX"), value("ServiceTxt"),
+                        value("CTCSS"), value("DCS")) ?: continue
+                    val place = listOfNotNull(value("Location")?.takeIf(String::isNotBlank),
+                        value("State")?.takeIf(String::isNotBlank)).joinToString(", ")
+                    entries.add(Entry(preset, place))
                 }
                 Result.Matches(entries.distinct())
             } ?: Result.Unavailable
